@@ -40,7 +40,7 @@ const g = result ? groupIssues(result.issues) : undefined;
   <h1>{t.validator.title}</h1>
   <p class="lead">{t.validator.intro}</p>
   <p class="small">
-    <a href={`${routes.validator}?voorbeeld`}>{t.validator.loadExample}</a> · <a href={routes.spec}>Specificatie</a> · {t.validator.urlTest}
+    <a href={`${routes.validator}?voorbeeld`}>{t.validator.loadExample}</a> · <a href={routes.spec}>Specificatie</a> · <a href="/portaal/validator">{t.validator.urlTest}</a>
   </p>
 
   {tooLarge && <p class="result-banner result-banner--error" role="alert">{t.validator.tooLarge}</p>}

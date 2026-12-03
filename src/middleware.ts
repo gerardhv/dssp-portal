@@ -1,5 +1,8 @@
 import { defineMiddleware } from 'astro:middleware';
 import { baseUrl } from './lib/routes';
+import { getDb } from './server/db/client';
+import { loadSession, PORTAL_PATH, SESSION_COOKIE } from './server/auth';
+import { PUBLIC_PORTAL_PATHS, portalRoutes } from './server/portal';
 
 const CSP = [
   "default-src 'self'",
@@ -39,13 +42,26 @@ export function isAllowedOrigin(request: Request, site: URL | undefined): boolea
  * en laadt niets van externe domeinen.
  */
 export const onRequest = defineMiddleware(async (ctx, next) => {
-  const res = isAllowedOrigin(ctx.request, ctx.site)
-    ? await next()
-    : new Response('Verzoek geweigerd: formulier verstuurd vanaf een ander domein.', {
-        status: 403,
-        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-      });
+  const path = ctx.url.pathname;
+  const isPortal = path === PORTAL_PATH || path.startsWith(`${PORTAL_PATH}/`);
+  let res: Response;
+  if (!isAllowedOrigin(ctx.request, ctx.site)) {
+    res = new Response('Verzoek geweigerd: formulier verstuurd vanaf een ander domein.', {
+      status: 403,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    });
+  } else if (isPortal) {
+    // Alleen onder /portaal wordt een sessiecookie gelezen of gezet; het openbare deel blijft cookievrij.
+    ctx.locals.user = await loadSession(await getDb(), ctx.cookies.get(SESSION_COOKIE)?.value);
+    res = !ctx.locals.user && !PUBLIC_PORTAL_PATHS.has(path) ? ctx.redirect(portalRoutes.login, 303) : await next();
+  } else {
+    res = await next();
+  }
   const h = res.headers;
+  if (isPortal) {
+    h.set('Cache-Control', 'no-store');
+    h.set('X-Robots-Tag', 'noindex');
+  }
   // In dev injecteert Vite inline scripts en styles; daar geen CSP.
   if (import.meta.env.PROD) h.set('Content-Security-Policy', CSP);
   h.set('X-Content-Type-Options', 'nosniff');

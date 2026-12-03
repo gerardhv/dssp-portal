@@ -1,0 +1,61 @@
+---
+import Base from '../../../layouts/Base.astro';
+import CodeBadge from '../../../components/CodeBadge.astro';
+import { t } from '../../../i18n';
+import { getDb } from '../../../server/db/client';
+import { services } from '../../../server/db/schema';
+import { groupIssues } from '../../../lib/issues';
+import { notice, portalRoutes, requireProviderUser } from '../../../server/portal';
+import { draftHasChanges, loadDraft, validateDraftDocument } from '../../../server/services/draft';
+
+const user = requireProviderUser(Astro);
+if (user instanceof Response) return user;
+const db = await getDb();
+const editable = user.provider.status === 'active' && user.provider.route === 'portal';
+const draft = editable ? await loadDraft(db, user.provider.id) : null;
+const svcs = new Map((await db.select().from(services)).map((s) => [s.code, s]));
+const result = draft ? await validateDraftDocument(db, user.provider.id, draft.document) : null;
+const warningsAt = (i: number) =>
+  (result?.issues ?? []).filter((x) => x.severity !== 'info' && (x.path === `/capabilities/${i}` || x.path.startsWith(`/capabilities/${i}/`)));
+const changed = draft ? await draftHasChanges(db, user.provider.id, draft) : false;
+const message = notice(Astro.url);
+const g = result ? groupIssues(result.issues) : null;
+---
+<Base title={t.portal.offering.title} portal portalUser={user}>
+  <h1>{t.portal.offering.title}</h1>
+  {message && <p class="notice" role="status">{message}</p>}
+  {!draft && <p class="result-banner result-banner--warn">{user.provider.status !== 'active' ? t.portal.dashboard.terminated : t.portal.dashboard.routeFileNote}</p>}
+  {draft && (
+    <>
+      <p class="lead">{t.portal.offering.intro}</p>
+      <p><a class="button" href={portalRoutes.newCapability}>{t.portal.offering.add}</a></p>
+      {draft.document.capabilities.length === 0 ? <p>{t.portal.offering.empty}</p> : (
+        <ol class="draft-list">
+          {draft.document.capabilities.map((c, i) => {
+            const s = svcs.get(c.serviceCode);
+            const w = warningsAt(i);
+            return (
+              <li>
+                <div class="draft-list__main">
+                  {s ? <CodeBadge code={s.code} categoryKey={s.categoryKey} /> : <code>{c.serviceCode}</code>}{' '}
+                  <strong>{s?.name ?? c.serviceCode}</strong>
+                  {c.product && <span class="muted"> · {c.product.name}</span>}
+                  <span class="small muted"> · {c.maturity}</span>
+                  {w.length > 0 && <ul class="issues issues--warning small">{w.map((x) => <li>{x.message}</li>)}</ul>}
+                </div>
+                <div class="draft-list__actions">
+                  <a href={portalRoutes.capability(i + 1)} aria-label={`${t.portal.offering.edit}: regel ${i + 1}, ${c.serviceCode}`}>{t.portal.offering.edit}</a>
+                  <a href={`${portalRoutes.capability(i + 1)}?verwijderen`} aria-label={`${t.portal.offering.remove}: regel ${i + 1}, ${c.serviceCode}`}>{t.portal.offering.remove}</a>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {g && g.warnings.filter((x) => !x.path.startsWith('/capabilities/')).length > 0 && (
+        <ul class="issues issues--warning">{g.warnings.filter((x) => !x.path.startsWith('/capabilities/')).map((x) => <li>{x.message}</li>)}</ul>
+      )}
+      <p>{changed ? t.portal.dashboard.draftChanged : t.portal.dashboard.draftClean} {changed && <a href={portalRoutes.publish}>{t.portal.dashboard.toPublish}</a>}</p>
+    </>
+  )}
+</Base>

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { Db } from './db/client';
-import { providers, services } from './db/schema';
+import { providers, services, users } from './db/schema';
 import { normalizeLogo, LOGO_MIME } from './logos';
 import { importServiceModel } from './services/model-import';
 import { publishOffering } from './services/offering';
@@ -21,6 +21,9 @@ interface SeedProvider {
 }
 
 const root = () => process.cwd();
+
+/** Demo-gebruikers: demo@aanbieder-a.example enz., en een beheerder. Alleen met SEED_DEMO=true. */
+export const DEMO_ADMIN = 'beheer@dssp-demo.example';
 
 export async function importDefaultModel(db: Db): Promise<void> {
   const [any] = await db.select({ code: services.code }).from(services).limit(1);
@@ -68,5 +71,8 @@ export async function seedDatabase(db: Db, opts: { log?: (msg: string) => void }
     if (!res.published) throw new Error(`Seed ${p.slug} ongeldig: ${res.issues.map((i) => `${i.path} ${i.message}`).join('; ')}`);
     const warnings = res.issues.filter((i) => i.severity !== 'error');
     log(`${p.slug} gepubliceerd${warnings.length ? ` (${warnings.length} waarschuwing(en))` : ''}.`);
+    // Demo-gebruiker per aanbieder (fictief .example-domein, RFC 2606).
+    await db.insert(users).values({ email: `demo@${p.registeredDomain}`, role: 'provider', providerId: row!.id, invitedBy: 'seed' }).onConflictDoNothing();
   }
+  await db.insert(users).values({ email: DEMO_ADMIN, role: 'admin', invitedBy: 'seed' }).onConflictDoNothing();
 }

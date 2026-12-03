@@ -27,3 +27,18 @@ export function groupIssues(issues: ValidationIssue[]) {
     infos: issues.filter((i) => i.severity === 'info'),
   };
 }
+
+/**
+ * Verdeelt meldingen over formuliervelden. `prefix` is het deel van het document dat het formulier
+ * bewerkt (bijv. "/provider" of "/capabilities/2"); de sleutel is het eerste padsegment daarna
+ * ("" voor meldingen over het geheel).
+ */
+export function fieldIssues(issues: ValidationIssue[], prefix: string): Record<string, ValidationIssue[]> {
+  const out: Record<string, ValidationIssue[]> = {};
+  for (const i of issues) {
+    if (i.path !== prefix && !i.path.startsWith(`${prefix}/`)) continue;
+    const field = i.path.slice(prefix.length + 1).split('/')[0] ?? '';
+    (out[field] ??= []).push(i);
+  }
+  return out;
+}

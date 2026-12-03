@@ -1,0 +1,28 @@
+---
+import Base from '../../../layouts/Base.astro';
+import ProviderProfile from '../../../components/ProviderProfile.astro';
+import Disclaimer from '../../../components/Disclaimer.astro';
+import { t } from '../../../i18n';
+import { getDb } from '../../../server/db/client';
+import { loadPublicCatalogue } from '../../../server/catalogue';
+import { portalRoutes, requireProviderUser } from '../../../server/portal';
+import { loadDraft } from '../../../server/services/draft';
+import { draftPreview } from '../../../server/services/preview';
+
+const user = requireProviderUser(Astro);
+if (user instanceof Response) return user;
+if (user.provider.status !== 'active' || user.provider.route !== 'portal') return Astro.redirect(portalRoutes.home, 303);
+const db = await getDb();
+const cat = await loadPublicCatalogue(db);
+const draft = await loadDraft(db, user.provider.id);
+const { provider, caps } = await draftPreview(db, cat, user.provider.id, draft);
+---
+<Base title={t.portal.preview.title} portal portalUser={user}>
+  <h1>{t.portal.preview.title}</h1>
+  <p class="lead">{t.portal.preview.intro}</p>
+  <p><a class="button" href={portalRoutes.publish}>{t.portal.nav.publish}</a></p>
+  <div class="preview-frame">
+    <ProviderProfile provider={provider} caps={caps} cat={cat} headingLevel={2} />
+    <Disclaimer />
+  </div>
+</Base>

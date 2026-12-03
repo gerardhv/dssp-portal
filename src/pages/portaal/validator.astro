@@ -1,0 +1,73 @@
+---
+import Base from '../../layouts/Base.astro';
+import IssueList from '../../components/IssueList.astro';
+import { t, fill } from '../../i18n';
+import { routes } from '../../lib/routes';
+import { groupIssues } from '../../lib/issues';
+import type { ValidationResult } from '../../domain/offering/types';
+import { validateOffering } from '../../domain/offering/validate';
+import { formatRegistrationId } from '../../domain/registration';
+import { getDb } from '../../server/db/client';
+import { eq } from 'drizzle-orm';
+import { providers } from '../../server/db/schema';
+import { hitRateLimit } from '../../server/rate-limit';
+import { safeFetch, type SafeFetchResult } from '../../server/net/safe-fetch';
+import { loadValidationContext } from '../../server/services/offering';
+import { portalRoutes, requireProviderUser } from '../../server/portal';
+
+/** Per aanbieder per uur, zodat de portal geen ophaaldienst wordt. */
+const URL_TEST_LIMIT = 20;
+
+const user = requireProviderUser(Astro);
+if (user instanceof Response) return user;
+const db = await getDb();
+
+let url = '';
+let limited = false;
+let fetched: SafeFetchResult | undefined;
+let result: ValidationResult | undefined;
+let parsed: unknown;
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  url = String(form.get('url') ?? '').trim().slice(0, 2000);
+  if (!(await hitRateLimit(db, `urltest:${user.provider.id}`, URL_TEST_LIMIT, 60 * 60 * 1000))) limited = true;
+  else {
+    fetched = await safeFetch(url, { accept: 'json' });
+    if (fetched.ok) {
+      const text = new TextDecoder('utf-8', { fatal: false }).decode(fetched.body);
+      const [p] = await db.select().from(providers).where(eq(providers.id, user.provider.id));
+      result = validateOffering(text, await loadValidationContext(db, formatRegistrationId(p!.registrationIcd, p!.registrationIdentifier)));
+      try { parsed = JSON.parse(text); } catch { parsed = undefined; }
+    }
+  }
+}
+const g = result ? groupIssues(result.issues) : undefined;
+---
+<Base title={t.portal.validator.title} portal portalUser={user}>
+  <h1>{t.portal.validator.title}</h1>
+  <p class="lead">{t.portal.validator.intro}</p>
+  <form method="post" action={portalRoutes.validator} class="form-stack">
+    <div class="field">
+      <label for="url">{t.portal.validator.url}</label>
+      <input id="url" name="url" type="url" required value={url} placeholder="https://www.example.com/.well-known/data-space-offering.json" />
+    </div>
+    <button type="submit">{t.portal.validator.submit}</button>
+  </form>
+  <p class="small"><a href={routes.validator}>{t.portal.validator.paste}</a></p>
+
+  <div role="status">
+    {limited && <p class="result-banner result-banner--error">{t.portal.validator.limited}</p>}
+    {fetched && !fetched.ok && <p class="result-banner result-banner--error">{t.portal.validator.fetchFailed} {fetched.message}</p>}
+    {fetched?.ok && <p class="small muted">{fill(t.portal.validator.fetched, { bytes: fetched.body.length, status: fetched.status })}</p>}
+    {result && g && (
+      <>
+        <p class:list={['result-banner', result.valid ? (g.warnings.length ? 'result-banner--warn' : 'result-banner--ok') : 'result-banner--error']}>
+          {result.valid ? (g.warnings.length ? t.validator.validWithWarnings : t.validator.valid) : t.validator.invalid}
+        </p>
+        <IssueList title={t.validator.errors} issues={g.errors} kind="error" doc={parsed} />
+        <IssueList title={t.validator.warnings} issues={g.warnings} kind="warning" doc={parsed} />
+        <IssueList title={t.validator.infos} issues={g.infos} kind="info" doc={parsed} />
+      </>
+    )}
+  </div>
+</Base>

@@ -1,0 +1,49 @@
+---
+import Base from '../../../layouts/Base.astro';
+import { t } from '../../../i18n';
+import { routes } from '../../../lib/routes';
+import { getDb } from '../../../server/db/client';
+import { normalizeEmail, requestLoginLink } from '../../../server/auth';
+import { clientIp, notice, portalRoutes, publicOrigin } from '../../../server/portal';
+
+if (Astro.locals.user) return Astro.redirect(portalRoutes.home, 303);
+
+let email = '';
+let state: 'form' | 'sent' | 'invalid' | 'limited' = 'form';
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  email = String(form.get('email') ?? '').slice(0, 254);
+  if (!normalizeEmail(email)) state = 'invalid';
+  else {
+    const r = await requestLoginLink(await getDb(), email, {
+      origin: publicOrigin(Astro.request),
+      ip: clientIp(Astro),
+    });
+    // Zelfde antwoord voor bekende en onbekende adressen.
+    state = r.limited ? 'limited' : 'sent';
+  }
+}
+const message = notice(Astro.url);
+---
+<Base title={t.portal.login.title} portal>
+  <h1>{t.portal.login.title}</h1>
+  {message && <p class="notice" role="status">{message}</p>}
+  {state === 'sent' ? (
+    <p class="notice" role="status">{t.portal.login.sent}</p>
+  ) : (
+    <>
+      <p class="lead">{t.portal.login.intro}</p>
+      {state === 'limited' && <p class="result-banner result-banner--error" role="alert">{t.portal.login.limited}</p>}
+      <form method="post" action={portalRoutes.login} class="form-stack">
+        <div class:list={['field', { 'field--invalid': state === 'invalid' }]}>
+          <label for="email">{t.portal.login.email}</label>
+          <input id="email" name="email" type="email" autocomplete="email" required value={email}
+            aria-invalid={state === 'invalid' ? 'true' : undefined} aria-describedby={state === 'invalid' ? 'email-error' : undefined} />
+          {state === 'invalid' && <span id="email-error" class="field-error">{t.portal.login.invalidEmail}</span>}
+        </div>
+        <button type="submit">{t.portal.login.submit}</button>
+      </form>
+      <p class="small muted">{t.portal.login.noAccess} <a href={routes.page('voor-aanbieders')}>{t.portal.login.noAccessLink}</a>.</p>
+    </>
+  )}
+</Base>

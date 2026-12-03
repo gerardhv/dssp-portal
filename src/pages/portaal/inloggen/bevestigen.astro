@@ -1,0 +1,42 @@
+---
+import Base from '../../../layouts/Base.astro';
+import { t } from '../../../i18n';
+import { getDb } from '../../../server/db/client';
+import { consumeLoginToken, peekLoginToken, PORTAL_PATH, SESSION_COOKIE } from '../../../server/auth';
+import { portalRoutes } from '../../../server/portal';
+
+const db = await getDb();
+let token = Astro.url.searchParams.get('token') ?? '';
+let valid: boolean;
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  token = String(form.get('token') ?? '');
+  const result = await consumeLoginToken(db, token);
+  if (result) {
+    Astro.cookies.set(SESSION_COOKIE, result.sessionId, { path: PORTAL_PATH, httpOnly: true, secure: true, sameSite: 'lax' });
+    return Astro.redirect(portalRoutes.home, 303);
+  }
+  valid = false;
+} else {
+  // Alleen kijken, niet verbruiken: virusscanners die de link openen, gebruiken hem dan niet op.
+  valid = await peekLoginToken(db, token);
+}
+---
+<Base title={t.portal.login.confirmTitle} portal>
+  <h1>{t.portal.login.confirmTitle}</h1>
+  {valid ? (
+    <>
+      <p>{t.portal.login.confirmIntro}</p>
+      <form method="post" action={portalRoutes.confirmLogin}>
+        <input type="hidden" name="token" value={token} />
+        <button type="submit">{t.portal.login.confirmButton}</button>
+      </form>
+    </>
+  ) : (
+    <>
+      <p class="result-banner result-banner--error" role="alert">{t.portal.login.expired}</p>
+      <p><a class="button" href={portalRoutes.login}>{t.portal.login.requestNew}</a></p>
+    </>
+  )}
+</Base>

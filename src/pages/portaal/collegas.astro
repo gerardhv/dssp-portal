@@ -1,0 +1,71 @@
+---
+import Base from '../../layouts/Base.astro';
+import { t, fill, formatDate } from '../../i18n';
+import { getDb } from '../../server/db/client';
+import { disableColleague, inviteUser, listColleagues, UserError } from '../../server/auth';
+import { notice, portalRoutes, publicOrigin, requireProviderUser } from '../../server/portal';
+
+const user = requireProviderUser(Astro);
+if (user instanceof Response) return user;
+const db = await getDb();
+
+let error: string | undefined;
+let email = '';
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  try {
+    if (form.get('_action') === 'revoke') {
+      await disableColleague(db, user, String(form.get('userId') ?? ''));
+      return Astro.redirect(`${portalRoutes.colleagues}?melding=ingetrokken`, 303);
+    }
+    email = String(form.get('email') ?? '').slice(0, 254);
+    if (user.provider.status !== 'active') throw new UserError(t.portal.dashboard.terminated);
+    await inviteUser(db, { email, role: 'provider', providerId: user.provider.id, invitedBy: user.email, origin: publicOrigin(Astro.request) });
+    return Astro.redirect(`${portalRoutes.colleagues}?melding=uitgenodigd`, 303);
+  } catch (e) {
+    if (!(e instanceof UserError)) throw e;
+    error = e.message;
+  }
+}
+const list = await listColleagues(db, user.provider.id);
+const message = notice(Astro.url);
+---
+<Base title={t.portal.colleagues.title} portal portalUser={user}>
+  <h1>{t.portal.colleagues.title}</h1>
+  {message && <p class="notice" role="status">{message}</p>}
+  <p>{fill(t.portal.colleagues.intro, { name: user.provider.name })}</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">{t.portal.colleagues.email}</th><th scope="col">{t.portal.colleagues.lastLogin}</th><th scope="col">{t.portal.colleagues.invitedBy}</th><th scope="col"><span class="visually-hidden">Acties</span></th></tr></thead>
+      <tbody>
+        {list.map((c) => (
+          <tr>
+            <th scope="row">{c.email} {c.id === user.id && <span class="muted">{t.portal.colleagues.you}</span>}</th>
+            <td>{c.lastLoginAt ? formatDate(c.lastLoginAt) : t.fields.none}</td>
+            <td>{c.invitedBy ?? t.fields.none}</td>
+            <td>
+              {c.id !== user.id && (
+                <form method="post" action={portalRoutes.colleagues}>
+                  <input type="hidden" name="_action" value="revoke" />
+                  <input type="hidden" name="userId" value={c.id} />
+                  <button type="submit" class="button--link" aria-label={`${t.portal.colleagues.revoke}: ${c.email}`}>{t.portal.colleagues.revoke}</button>
+                </form>
+              )}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+
+  <h2>{t.portal.colleagues.inviteTitle}</h2>
+  {error && <p class="result-banner result-banner--error" role="alert">{error}</p>}
+  <form method="post" action={portalRoutes.colleagues} class="form-stack">
+    <div class="field">
+      <label for="email">{t.portal.colleagues.email}</label>
+      <input id="email" name="email" type="email" required autocomplete="off" value={email} aria-describedby="invite-help" />
+      <span id="invite-help" class="field-help">{t.portal.colleagues.inviteHelp}</span>
+    </div>
+    <button type="submit">{t.portal.colleagues.invite}</button>
+  </form>
+</Base>

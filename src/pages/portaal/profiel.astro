@@ -1,0 +1,146 @@
+---
+import Base from '../../layouts/Base.astro';
+import FieldError from '../../components/FieldError.astro';
+import ProviderLogo from '../../components/ProviderLogo.astro';
+import { t, roleLabel } from '../../i18n';
+import { fieldIssues } from '../../lib/issues';
+import { ROLES } from '../../domain/offering/enums';
+import type { OfferingDocument, ValidationIssue } from '../../domain/offering/types';
+import { getDb } from '../../server/db/client';
+import { eq } from 'drizzle-orm';
+import { providers, registrationSchemes } from '../../server/db/schema';
+import { displayRegistration } from '../../domain/registration';
+import { normalizeLogo } from '../../server/logos';
+import { notice, portalRoutes, requireProviderUser } from '../../server/portal';
+import { DraftConflictError, DraftNotAllowedError, loadDraft, saveDraft, validateDraftDocument, type LogoAction } from '../../server/services/draft';
+
+const user = requireProviderUser(Astro);
+if (user instanceof Response) return user;
+const db = await getDb();
+const providerId = user.provider.id;
+const [row] = await db.select().from(providers).where(eq(providers.id, providerId));
+const schemes = new Map((await db.select().from(registrationSchemes)).map((s) => [s.icd, s]));
+
+const MAX_LOGO = 1_000_000;
+let blocked: string | undefined;
+let draft = row!.status === 'active' && row!.route === 'portal' ? await loadDraft(db, providerId) : null;
+if (!draft) blocked = row!.status !== 'active' ? t.portal.dashboard.terminated : t.portal.dashboard.routeFileNote;
+
+let values = draft?.document.provider;
+let issues: Record<string, ValidationIssue[]> = {};
+let logoError: string | undefined;
+let formError: string | undefined;
+
+if (Astro.request.method === 'POST' && draft) {
+  const form = await Astro.request.formData();
+  const text = (k: string) => String(form.get(k) ?? '').trim();
+  const description = text('description');
+  const provider: OfferingDocument['provider'] = {
+    name: text('name'),
+    registrationId: draft.document.provider.registrationId,
+    website: text('website'),
+    ...(description ? { description } : {}),
+    roles: form.getAll('roles').map(String).filter((r) => ROLES.includes(r)),
+    contact: text('contact'),
+  };
+  values = provider;
+  const doc: OfferingDocument = { ...draft.document, provider };
+  const result = await validateDraftDocument(db, providerId, doc);
+  issues = fieldIssues(result.issues, '/provider');
+
+  let logo: { action: LogoAction; bytes?: Uint8Array | null } | undefined;
+  const file = form.get('logo');
+  if (form.get('logoRemove')) logo = { action: 'remove' };
+  else if (file instanceof File && file.size > 0) {
+    if (file.size > MAX_LOGO) logoError = t.portal.profile.logoTooLarge;
+    else {
+      try {
+        logo = { action: 'replace', bytes: await normalizeLogo(new Uint8Array(await file.arrayBuffer())) };
+      } catch {
+        logoError = t.portal.profile.logoInvalid;
+      }
+    }
+  }
+
+  const hasErrors = result.issues.some((i) => i.severity === 'error' && i.path.startsWith('/provider'));
+  if (!hasErrors && !logoError) {
+    try {
+      await saveDraft(db, providerId, Number(form.get('revision')), user.email, doc, logo);
+      return Astro.redirect(`${portalRoutes.profile}?melding=opgeslagen`, 303);
+    } catch (e) {
+      if (e instanceof DraftConflictError) {
+        formError = t.portal.conflict;
+        draft = await loadDraft(db, providerId);
+        values = draft.document.provider;
+        issues = {};
+      } else if (e instanceof DraftNotAllowedError) formError = e.message;
+      else throw e;
+    }
+  } else formError = t.portal.offering.fixErrors;
+}
+
+const message = notice(Astro.url);
+const describedBy = (field: string, help?: boolean) =>
+  [issues[field]?.length ? `${field}-error` : '', help ? `${field}-help` : ''].filter(Boolean).join(' ') || undefined;
+const invalid = (field: string) => issues[field]?.some((i) => i.severity === 'error');
+const currentLogo = row!.logoMime ? { ...row!, logoPath: `${portalRoutes.preview}/logo.webp?huidig`, name: row!.name } : null;
+const newLogo = draft?.logoAction === 'replace' ? { name: row!.name, logoPath: `${portalRoutes.preview}/logo.webp?r=${draft.revision}` } : null;
+---
+<Base title={t.portal.profile.title} portal portalUser={user}>
+  <h1>{t.portal.profile.title}</h1>
+  {message && <p class="notice" role="status">{message}</p>}
+  {blocked && <p class="result-banner result-banner--warn">{blocked}</p>}
+  {formError && <p class="result-banner result-banner--error" role="alert">{formError}</p>}
+
+  {draft && values && (
+    <>
+      <p class="lead">{t.portal.profile.intro}</p>
+      <p class="small">{t.portal.profile.fixed}: <strong>{displayRegistration(row!.registrationIcd, row!.registrationIdentifier, schemes)}</strong></p>
+      <form method="post" action={portalRoutes.profile} enctype="multipart/form-data" class="form-stack" novalidate>
+        <input type="hidden" name="revision" value={draft.revision} />
+        <div class:list={['field', { 'field--invalid': invalid('name') }]}>
+          <label for="name">{t.portal.profile.name}</label>
+          <input id="name" name="name" type="text" required maxlength="200" value={values.name} aria-invalid={invalid('name') ? 'true' : undefined} aria-describedby={describedBy('name')} />
+          <FieldError id="name-error" issues={issues.name} />
+        </div>
+        <div class:list={['field', { 'field--invalid': invalid('website') }]}>
+          <label for="website">{t.portal.profile.website}</label>
+          <input id="website" name="website" type="url" required value={values.website} aria-invalid={invalid('website') ? 'true' : undefined} aria-describedby={describedBy('website')} />
+          <FieldError id="website-error" issues={issues.website} />
+        </div>
+        <div class:list={['field', { 'field--invalid': invalid('description') }]}>
+          <label for="description">{t.portal.profile.description}</label>
+          <textarea id="description" name="description" rows="4" maxlength="600" aria-invalid={invalid('description') ? 'true' : undefined} aria-describedby={describedBy('description')}>{values.description ?? ''}</textarea>
+          <FieldError id="description-error" issues={issues.description} />
+        </div>
+        <fieldset class:list={[{ 'field--invalid': invalid('roles') }]} aria-describedby={describedBy('roles', true)}>
+          <legend>{t.portal.profile.roles}</legend>
+          {ROLES.map((r) => (
+            <label><input type="checkbox" name="roles" value={r} checked={values!.roles.includes(r)} /> {roleLabel(r)} <span class="muted small">({r})</span></label>
+          ))}
+          <span id="roles-help" class="field-help">{t.portal.profile.rolesHelp}</span>
+          <FieldError id="roles-error" issues={issues.roles} />
+        </fieldset>
+        <div class:list={['field', { 'field--invalid': invalid('contact') }]}>
+          <label for="contact">{t.portal.profile.contact}</label>
+          <input id="contact" name="contact" type="text" required value={values.contact} aria-invalid={invalid('contact') ? 'true' : undefined} aria-describedby={describedBy('contact')} />
+          <FieldError id="contact-error" issues={issues.contact} />
+        </div>
+        <fieldset class:list={[{ 'field--invalid': !!logoError }]}>
+          <legend>{t.portal.profile.logo}</legend>
+          {draft.logoAction === 'remove' && <p class="small">{t.portal.profile.logoRemoved}</p>}
+          {newLogo && <><p class="small">{t.portal.profile.logoNew}</p><ProviderLogo provider={newLogo as any} /></>}
+          {!newLogo && draft.logoAction === 'keep' && currentLogo && <><p class="small">{t.portal.profile.logoCurrent}</p><ProviderLogo provider={currentLogo as any} /></>}
+          <div class="field">
+            <label for="logo">{t.portal.profile.logoUpload}</label>
+            <input id="logo" name="logo" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" aria-describedby={logoError ? 'logo-error logo-help' : 'logo-help'} />
+            <span id="logo-help" class="field-help">{t.portal.profile.logoHelp}</span>
+            {logoError && <span id="logo-error" class="field-error">{logoError}</span>}
+          </div>
+          {(currentLogo || newLogo) && <label><input type="checkbox" name="logoRemove" value="1" /> {t.portal.profile.logoRemove}</label>}
+        </fieldset>
+        <button type="submit">{t.portal.profile.save}</button>
+      </form>
+    </>
+  )}
+</Base>

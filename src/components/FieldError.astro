@@ -1,0 +1,9 @@
+---
+import type { ValidationIssue } from '../domain/offering/types';
+interface Props { id: string; issues?: ValidationIssue[] | undefined; messages?: string[] }
+const { id, issues = [], messages = [] } = Astro.props;
+const errors = [...issues.filter((i) => i.severity === 'error').map((i) => i.message), ...messages];
+const warnings = issues.filter((i) => i.severity === 'warning').map((i) => i.message);
+---
+{errors.length > 0 && <span id={id} class="field-error">{errors.join(' ')}</span>}
+{errors.length === 0 && warnings.length > 0 && <span id={id} class="field-help">{warnings.join(' ')}</span>}

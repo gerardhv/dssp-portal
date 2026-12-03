@@ -6,14 +6,35 @@ import '../styles/global.css';
 import Disclaimer from '../components/Disclaimer.astro';
 import { t } from '../i18n';
 import { routes, LICENSE } from '../lib/routes';
+import { portalRoutes } from '../server/portal';
+import type { SessionUser } from '../server/auth';
 
 interface Props {
   title: string;
   description?: string;
   /** Toon de verplichte toelichting (neutraliteitseis 7) op pagina's met aanbod. */
   offering?: boolean;
+  /** Pagina in het aanbiedersdeel: toont het portaalmenu en wordt niet geïndexeerd. */
+  portal?: boolean;
+  portalUser?: SessionUser | null;
 }
-const { title, description, offering = false } = Astro.props;
+const { title, description, offering = false, portal = false, portalUser } = Astro.props;
+const portalNav = portalUser?.provider
+  ? [
+      { href: portalRoutes.home, label: t.portal.nav.home },
+      { href: portalRoutes.profile, label: t.portal.nav.profile },
+      { href: portalRoutes.offering, label: t.portal.nav.offering },
+      { href: portalRoutes.preview, label: t.portal.nav.preview },
+      { href: portalRoutes.publish, label: t.portal.nav.publish },
+      { href: portalRoutes.file, label: t.portal.nav.file },
+      { href: portalRoutes.colleagues, label: t.portal.nav.colleagues },
+      { href: portalRoutes.validator, label: t.portal.nav.validator },
+    ]
+  : portalUser
+    ? [{ href: portalRoutes.home, label: t.portal.nav.home }]
+    : [];
+const currentPortal = (href: string) =>
+  path === href || (href !== portalRoutes.home && path.startsWith(`${href}/`)) ? 'page' : undefined;
 const path = Astro.url.pathname;
 const nav = [
   { href: routes.services, label: t.nav.services },
@@ -36,6 +57,7 @@ const fullTitle = title === t.site.name ? title : `${title} | ${t.site.name}`;
     {description && <meta name="description" content={description} />}
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    {portal && <meta name="robots" content="noindex" />}
   </head>
   <body>
     <a class="skip-link" href="#inhoud">{t.site.skip}</a>
@@ -58,6 +80,26 @@ const fullTitle = title === t.site.name ? title : `${title} | ${t.site.name}`;
           </ul>
         </nav>
       </div>
+      {portal && (
+        <div class="portal-bar">
+          <div class="container portal-bar__inner">
+            <span class="portal-bar__name">{t.portal.name}{portalUser?.provider && <>: <strong>{portalUser.provider.name}</strong></>}</span>
+            {portalNav.length > 0 && (
+              <nav aria-label={t.portal.nav.label}>
+                <ul>
+                  {portalNav.map((n) => <li><a href={n.href} aria-current={currentPortal(n.href)}>{n.label}</a></li>)}
+                </ul>
+              </nav>
+            )}
+            {portalUser && (
+              <form method="post" action={portalRoutes.logout} class="portal-bar__user">
+                <span class="small">{t.portal.nav.loggedInAs} {portalUser.email}</span>
+                <button type="submit" class="button--link">{t.portal.nav.logout}</button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </header>
     <main id="inhoud" tabindex="-1">
       <div class="container">
@@ -81,6 +123,7 @@ const fullTitle = title === t.site.name ? title : `${title} | ${t.site.name}`;
               <li><a href={routes.page('mou')}>{t.footer.mou}</a></li>
               <li><a href={routes.developers}>{t.footer.developers}</a></li>
               <li><a href={routes.page('privacy')}>{t.footer.privacy}</a></li>
+              <li><a href={portalRoutes.login}>{t.footer.login}</a></li>
             </ul>
           </div>
           <div>

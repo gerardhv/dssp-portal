@@ -1,3 +1,5 @@
+import { portal } from './nl-portal';
+
 /** Alle interfaceteksten. Namen en definities van diensten en keuzelijstwaarden blijven Engels (uit het model). */
 export const nl = {
   site: {
@@ -27,6 +29,7 @@ export const nl = {
     facilitated: 'De catalogus wordt gefaciliteerd door het Centre of Excellence for Data Sharing and Cloud (CoE-DSC).',
     license: 'Open data in deze catalogus is herbruikbaar onder',
     logoAlt: 'CoE-DSC',
+    login: 'Inloggen voor aanbieders',
   },
   disclaimer: {
     title: 'Over deze gegevens',
@@ -163,4 +166,5 @@ export const nl = {
     text: 'Deze pagina bestaat niet (meer). Mogelijk is een aanbieder geen deelnemer meer.',
     home: 'Naar de startpagina',
   },
+  portal,
 } as const;

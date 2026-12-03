@@ -1,0 +1,67 @@
+---
+import Base from '../../layouts/Base.astro';
+import IssueList from '../../components/IssueList.astro';
+import { t, fill } from '../../i18n';
+import { routes } from '../../lib/routes';
+import { groupIssues } from '../../lib/issues';
+import { getDb } from '../../server/db/client';
+import { portalRoutes, requireProviderUser } from '../../server/portal';
+import { DraftConflictError, DraftNotAllowedError, draftHasChanges, loadDraft, publishDraft, validateDraftDocument } from '../../server/services/draft';
+
+const user = requireProviderUser(Astro);
+if (user instanceof Response) return user;
+const db = await getDb();
+const providerId = user.provider.id;
+const editable = user.provider.status === 'active' && user.provider.route === 'portal';
+
+let error: string | undefined;
+let declarationMissing = false;
+if (Astro.request.method === 'POST' && editable) {
+  const form = await Astro.request.formData();
+  if (!form.get('declaration')) declarationMissing = true;
+  else {
+    try {
+      const r = await publishDraft(db, providerId, Number(form.get('revision')), user.email);
+      if (r.published) return Astro.redirect(`${portalRoutes.home}?melding=${r.unchanged ? 'ongewijzigd' : 'gepubliceerd'}`, 303);
+      error = t.portal.publish.errors;
+    } catch (e) {
+      if (e instanceof DraftConflictError) error = t.portal.conflict;
+      else if (e instanceof DraftNotAllowedError) error = e.message;
+      else throw e;
+    }
+  }
+}
+
+const draft = editable ? await loadDraft(db, providerId) : null;
+const result = draft ? await validateDraftDocument(db, providerId, draft.document) : null;
+const g = result ? groupIssues(result.issues) : null;
+const changed = draft ? await draftHasChanges(db, providerId, draft) : false;
+---
+<Base title={t.portal.publish.title} portal portalUser={user}>
+  <h1>{t.portal.publish.title}</h1>
+  {!editable && <p class="result-banner result-banner--warn">{user.provider.status !== 'active' ? t.portal.dashboard.terminated : t.portal.dashboard.routeFileNote}</p>}
+  {error && <p class="result-banner result-banner--error" role="alert">{error}</p>}
+  {draft && result && g && (
+    <>
+      <p class="lead">{t.portal.publish.intro}</p>
+      <p>{changed ? t.portal.publish.hasChanges : t.portal.publish.noChanges} <a href={portalRoutes.preview}>{t.portal.nav.preview}</a></p>
+      {!result.valid && <p class="result-banner result-banner--error">{t.portal.publish.errors}</p>}
+      <IssueList title={t.validator.errors} issues={g.errors} kind="error" doc={draft.document} />
+      <IssueList title={t.validator.warnings} issues={g.warnings} kind="warning" doc={draft.document} />
+      {result.valid && (
+        <form method="post" action={portalRoutes.publish} class="form-stack">
+          <input type="hidden" name="revision" value={draft.revision} />
+          <div class:list={['field', { 'field--invalid': declarationMissing }]}>
+            <label>
+              <input type="checkbox" name="declaration" value="1" required aria-describedby={declarationMissing ? 'decl-error' : undefined} />
+              {' '}{fill(t.portal.publish.declaration, { name: user.provider.name })}
+            </label>
+            {declarationMissing && <span id="decl-error" class="field-error">{t.portal.publish.declarationRequired}</span>}
+          </div>
+          <button type="submit">{t.portal.publish.submit}</button>
+        </form>
+      )}
+      <p class="small muted">{t.disclaimer.text} <a href={routes.page('mou')}>MoU</a></p>
+    </>
+  )}
+</Base>

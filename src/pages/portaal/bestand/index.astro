@@ -1,0 +1,84 @@
+---
+import Base from '../../../layouts/Base.astro';
+import IssueList from '../../../components/IssueList.astro';
+import { t } from '../../../i18n';
+import { routes } from '../../../lib/routes';
+import { groupIssues } from '../../../lib/issues';
+import type { ValidationResult } from '../../../domain/offering/types';
+import { getDb } from '../../../server/db/client';
+import { portalRoutes, publicOrigin, requireProviderUser } from '../../../server/portal';
+import { DraftConflictError, DraftNotAllowedError, importIntoDraft, latestVersion, loadDraft } from '../../../server/services/draft';
+
+const user = requireProviderUser(Astro);
+if (user instanceof Response) return user;
+const db = await getDb();
+const providerId = user.provider.id;
+const editable = user.provider.status === 'active' && user.provider.route === 'portal';
+const MAX = 1_000_000;
+
+let result: ValidationResult | undefined;
+let parsed: unknown;
+let error: string | undefined;
+let pasted = '';
+if (Astro.request.method === 'POST' && editable) {
+  const form = await Astro.request.formData();
+  const file = form.get('file');
+  pasted = String(form.get('document') ?? '');
+  const input = file instanceof File && file.size > 0 ? (file.size > MAX ? null : await file.text()) : pasted.trim() ? pasted : '';
+  if (input === null || input.length > MAX) error = t.validator.tooLarge;
+  else if (!input) error = t.portal.file.importEmpty;
+  else {
+    try {
+      const r = await importIntoDraft(db, providerId, Number(form.get('revision')), user.email, input);
+      if (r.imported) return Astro.redirect(`${portalRoutes.offering}?melding=geimporteerd`, 303);
+      result = r;
+      error = t.portal.file.importFailed;
+      try { parsed = JSON.parse(input); } catch { parsed = undefined; }
+    } catch (e) {
+      if (e instanceof DraftConflictError) error = t.portal.conflict;
+      else if (e instanceof DraftNotAllowedError) error = e.message;
+      else throw e;
+    }
+  }
+}
+
+const published = await latestVersion(db, providerId);
+const draft = editable ? await loadDraft(db, providerId) : null;
+const g = result ? groupIssues(result.issues) : undefined;
+const publicUrl = `${publicOrigin(Astro.request)}${routes.providerOffering(user.provider.slug)}`;
+---
+<Base title={t.portal.file.title} portal portalUser={user}>
+  <h1>{t.portal.file.title}</h1>
+  <p class="lead">{t.portal.file.intro}</p>
+  <ul>
+    <li>{published ? <a href={portalRoutes.download('gepubliceerd')} download>{t.portal.file.downloadPublished}</a> : t.portal.file.noPublished}</li>
+    {draft && <li><a href={portalRoutes.download('concept')} download>{t.portal.file.downloadDraft}</a></li>}
+  </ul>
+  {published && editable && <p class="small">{t.portal.file.publicUrl}: <code>{publicUrl}</code></p>}
+
+  {draft && (
+    <section>
+      <h2>{t.portal.file.importTitle}</h2>
+      <p>{t.portal.file.importIntro}</p>
+      {error && <p class="result-banner result-banner--error" role="alert">{error}</p>}
+      {g && (
+        <>
+          <IssueList title={t.validator.errors} issues={g.errors} kind="error" doc={parsed} />
+          <IssueList title={t.validator.warnings} issues={g.warnings} kind="warning" doc={parsed} />
+        </>
+      )}
+      <form method="post" action={portalRoutes.file} enctype="multipart/form-data" class="form-stack">
+        <input type="hidden" name="revision" value={draft.revision} />
+        <div class="field">
+          <label for="file">{t.portal.file.importFile}</label>
+          <input id="file" name="file" type="file" accept="application/json,.json" />
+        </div>
+        <div class="field">
+          <label for="document">{t.portal.file.importPaste}</label>
+          <textarea id="document" name="document" rows="8" class="code" spellcheck="false">{pasted}</textarea>
+        </div>
+        <button type="submit">{t.portal.file.importSubmit}</button>
+      </form>
+    </section>
+  )}
+</Base>

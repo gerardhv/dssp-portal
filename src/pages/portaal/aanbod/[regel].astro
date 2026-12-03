@@ -1,0 +1,233 @@
+---
+import Base from '../../../layouts/Base.astro';
+import FieldError from '../../../components/FieldError.astro';
+import CodeBadge from '../../../components/CodeBadge.astro';
+import { t } from '../../../i18n';
+import { CATEGORY_CLASS } from '../../../lib/routes';
+import { fieldIssues } from '../../../lib/issues';
+import { DELIVERY_MODELS, ENVIRONMENTS, MATURITY } from '../../../domain/offering/enums';
+import type { OfferingCapability, ValidationIssue } from '../../../domain/offering/types';
+import { getDb } from '../../../server/db/client';
+import { asc, eq } from 'drizzle-orm';
+import { categories, services, standards } from '../../../server/db/schema';
+import { portalRoutes, requireProviderUser } from '../../../server/portal';
+import { DraftConflictError, DraftNotAllowedError, loadDraft, saveDraft, validateDraftDocument } from '../../../server/services/draft';
+
+const user = requireProviderUser(Astro);
+if (user instanceof Response) return user;
+const db = await getDb();
+const providerId = user.provider.id;
+if (user.provider.status !== 'active' || user.provider.route !== 'portal') return Astro.redirect(portalRoutes.offering, 303);
+
+let draft = await loadDraft(db, providerId);
+const param = Astro.params.regel ?? '';
+const isNew = param === 'nieuw';
+const n = isNew ? draft.document.capabilities.length + 1 : /^[1-9][0-9]{0,3}$/.test(param) ? Number(param) : NaN;
+const exists = !isNew && n >= 1 && n <= draft.document.capabilities.length;
+if (!isNew && !exists) return Astro.rewrite('/404');
+const index = n - 1;
+const deleting = Astro.url.searchParams.has('verwijderen');
+
+const [cats, svcs, stds] = await Promise.all([
+  db.select().from(categories).orderBy(asc(categories.position)),
+  db.select().from(services).orderBy(asc(services.position)),
+  db.select({ name: standards.name, type: standards.type }).from(standards).where(eq(standards.status, 'active')),
+]);
+const serviceByCode = new Map(svcs.map((s) => [s.code, s]));
+const standardNames = new Set(stds.map((s) => s.name));
+const standardTypes = [...new Set(stds.map((s) => s.type))].sort();
+
+const empty: OfferingCapability = { serviceCode: '', deliveryModel: [], environmentSuitability: [], maturity: '' };
+let values: OfferingCapability = exists ? draft.document.capabilities[index]! : empty;
+let issues: Record<string, ValidationIssue[]> = {};
+let otherIssues: ValidationIssue[] = [];
+let formError: string | undefined;
+let productError: string | undefined;
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const text = (k: string) => String(form.get(k) ?? '').trim();
+  const revision = Number(form.get('revision'));
+  try {
+    if (form.get('_action') === 'delete' && exists) {
+      const capabilities = draft.document.capabilities.filter((_, i) => i !== index);
+      await saveDraft(db, providerId, revision, user.email, { ...draft.document, capabilities });
+      return Astro.redirect(`${portalRoutes.offering}?melding=verwijderd`, 303);
+    }
+    const code = text('serviceCode');
+    const checked = form.getAll('standards').map(String).filter((s) => standardNames.has(s));
+    const other = text('otherStandards').split(',').map((s) => s.trim()).filter(Boolean);
+    const supported = [...new Set([...checked, ...other])];
+    const productName = text('productName');
+    const productUrl = text('productUrl');
+    const sli = text('serviceLevelIndication');
+    const description = text('description');
+    const cap: OfferingCapability = {
+      serviceCode: code,
+      ...(serviceByCode.get(code) ? { serviceName: serviceByCode.get(code)!.name } : {}),
+      deliveryModel: form.getAll('deliveryModel').map(String).filter((v) => DELIVERY_MODELS.includes(v)),
+      environmentSuitability: form.getAll('environmentSuitability').map(String).filter((v) => ENVIRONMENTS.includes(v)),
+      ...(supported.length ? { supportedStandards: supported } : {}),
+      maturity: text('maturity'),
+      ...(sli ? { serviceLevelIndication: sli } : {}),
+      ...(description ? { description } : {}),
+      ...(productName ? { product: { name: productName, ...(productUrl ? { url: productUrl } : {}) } } : {}),
+    };
+    values = cap;
+    if (productUrl && !productName) productError = t.portal.offering.productHelp;
+
+    const capabilities = [...draft.document.capabilities];
+    capabilities[index] = cap;
+    const doc = { ...draft.document, capabilities };
+    const result = await validateDraftDocument(db, providerId, doc);
+    issues = fieldIssues(result.issues, `/capabilities/${index}`);
+    // Bijv. een dubbele regel die bij een andere regel wordt gemeld.
+    // Meldingen over de regel als geheel (bijv. dubbel) of over een andere regel.
+    otherIssues = [
+      ...(issues[''] ?? []).filter((i) => i.severity === 'error'),
+      ...result.issues.filter((i) => i.severity === 'error' && i.path !== `/capabilities/${index}` && !i.path.startsWith(`/capabilities/${index}/`)),
+    ];
+    if (!code) issues.serviceCode = [{ severity: 'error', code: 'schema', path: '', message: 'Kies een dienst.' }];
+    if (!cap.maturity) issues.maturity = [{ severity: 'error', code: 'schema', path: '', message: 'Kies de maturity.' }];
+
+    const hasErrors = result.issues.some((i) => i.severity === 'error') || !!productError || !code || !cap.maturity;
+    if (!hasErrors) {
+      await saveDraft(db, providerId, revision, user.email, doc);
+      return Astro.redirect(`${portalRoutes.offering}?melding=opgeslagen`, 303);
+    }
+    formError = t.portal.offering.fixErrors;
+  } catch (e) {
+    if (e instanceof DraftConflictError) {
+      formError = t.portal.conflict;
+      draft = await loadDraft(db, providerId);
+      issues = {};
+      otherIssues = [];
+    } else if (e instanceof DraftNotAllowedError) formError = e.message;
+    else throw e;
+  }
+}
+
+const invalid = (f: string) => issues[f]?.some((i) => i.severity === 'error');
+const errId = (f: string) => (issues[f]?.length ? `${f}-error` : undefined);
+const selectedCategory = serviceByCode.get(values.serviceCode)?.categoryKey;
+const currentWithdrawn = values.serviceCode && serviceByCode.get(values.serviceCode)?.status === 'withdrawn' ? serviceByCode.get(values.serviceCode) : undefined;
+const knownChecked = new Set((values.supportedStandards ?? []).filter((s) => standardNames.has(s)));
+const otherValue = (values.supportedStandards ?? []).filter((s) => !standardNames.has(s)).join(', ');
+const title = isNew ? t.portal.offering.newTitle : t.portal.offering.editTitle;
+const action = isNew ? portalRoutes.newCapability : portalRoutes.capability(n);
+---
+<Base title={title} portal portalUser={user}>
+  <p class="breadcrumb"><a href={portalRoutes.offering}>{t.portal.offering.back}</a></p>
+  <h1>{title}{!isNew && <> <span class="muted">(regel {n})</span></>}</h1>
+  {formError && <p class="result-banner result-banner--error" role="alert">{formError}</p>}
+  {otherIssues.length > 0 && <ul class="issues issues--error">{otherIssues.map((i) => <li>{i.message}</li>)}</ul>}
+
+  {deleting && exists ? (
+    <form method="post" action={action}>
+      <input type="hidden" name="revision" value={draft.revision} />
+      <input type="hidden" name="_action" value="delete" />
+      <p>{t.portal.offering.removeConfirm}</p>
+      <p><strong>{values.serviceCode} {serviceByCode.get(values.serviceCode)?.name}</strong>{values.product && <> · {values.product.name}</>}</p>
+      <p class="draft-list__actions">
+        <button type="submit" class="button--danger">{t.portal.offering.removeButton}</button>
+        <a href={portalRoutes.offering}>{t.portal.offering.cancel}</a>
+      </p>
+    </form>
+  ) : (
+    <form method="post" action={action} class="form-stack" novalidate>
+      <input type="hidden" name="revision" value={draft.revision} />
+      <fieldset class:list={['service-choice', { 'field--invalid': invalid('serviceCode') }]} aria-describedby={['service-help', errId('serviceCode')].filter(Boolean).join(' ')}>
+        <legend>{t.portal.offering.chooseService}</legend>
+        <span id="service-help" class="field-help">{t.portal.offering.chooseServiceHelp}</span>
+        <FieldError id="serviceCode-error" issues={issues.serviceCode} />
+        {currentWithdrawn && (
+          <p><label><input type="radio" name="serviceCode" value={currentWithdrawn.code} checked /> {currentWithdrawn.code} {currentWithdrawn.name} <span class="status-flag">{t.portal.offering.withdrawn}</span></label></p>
+        )}
+        {cats.map((c) => (
+          <details class={CATEGORY_CLASS[c.key]} open={selectedCategory === c.key || (!values.serviceCode && c.key === cats[0]!.key)}>
+            <summary>{c.name}</summary>
+            <ul>
+              {svcs.filter((s) => s.categoryKey === c.key && s.status === 'active').map((s) => (
+                <li>
+                  <label>
+                    <input type="radio" name="serviceCode" value={s.code} checked={values.serviceCode === s.code} aria-describedby={`def-${s.code}`} />
+                    <CodeBadge code={s.code} categoryKey={s.categoryKey} link={false} />
+                    <span>{s.name}</span>
+                  </label>
+                  <p id={`def-${s.code}`} class="definition-text">{s.definition}</p>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ))}
+      </fieldset>
+
+      <fieldset class:list={[{ 'field--invalid': invalid('deliveryModel') }]} aria-describedby={errId('deliveryModel')}>
+        <legend>{t.fields.deliveryModel}</legend>
+        {DELIVERY_MODELS.map((v) => <label><input type="checkbox" name="deliveryModel" value={v} checked={values.deliveryModel.includes(v)} /> {v}</label>)}
+        <FieldError id="deliveryModel-error" issues={issues.deliveryModel} />
+      </fieldset>
+
+      <fieldset class:list={[{ 'field--invalid': invalid('environmentSuitability') }]} aria-describedby={errId('environmentSuitability')}>
+        <legend>{t.fields.environmentSuitability}</legend>
+        {ENVIRONMENTS.map((v) => <label><input type="checkbox" name="environmentSuitability" value={v} checked={values.environmentSuitability.includes(v)} /> {v}</label>)}
+        <FieldError id="environmentSuitability-error" issues={issues.environmentSuitability} />
+      </fieldset>
+
+      <fieldset class:list={[{ 'field--invalid': invalid('maturity') }]} aria-describedby={errId('maturity')}>
+        <legend>{t.fields.maturity}</legend>
+        {MATURITY.map((v) => <label><input type="radio" name="maturity" value={v} checked={values.maturity === v} /> {v}</label>)}
+        <FieldError id="maturity-error" issues={issues.maturity} />
+      </fieldset>
+
+      <fieldset>
+        <legend>{t.fields.supportedStandards}</legend>
+        {standardTypes.map((type) => {
+          const list = stds.filter((s) => s.type === type).sort((a, b) => a.name.localeCompare(b.name, 'nl'));
+          const count = list.filter((s) => knownChecked.has(s.name)).length;
+          return (
+            <details open={count > 0}>
+              <summary>{type} ({list.length}{count ? `, ${count} gekozen` : ''})</summary>
+              <div class="check-grid">
+                {list.map((s) => <label><input type="checkbox" name="standards" value={s.name} checked={knownChecked.has(s.name)} /> {s.name}</label>)}
+              </div>
+            </details>
+          );
+        })}
+        <div class="field">
+          <label for="otherStandards">{t.portal.offering.otherStandards}</label>
+          <input id="otherStandards" name="otherStandards" type="text" value={otherValue} aria-describedby="otherStandards-help" />
+          <span id="otherStandards-help" class="field-help">{t.portal.offering.otherStandardsHelp}</span>
+          <FieldError id="supportedStandards-error" issues={issues.supportedStandards} />
+        </div>
+      </fieldset>
+
+      <div class:list={['field', { 'field--invalid': invalid('serviceLevelIndication') }]}>
+        <label for="serviceLevelIndication">{t.fields.serviceLevelIndication} (optioneel)</label>
+        <input id="serviceLevelIndication" name="serviceLevelIndication" type="text" maxlength="200" value={values.serviceLevelIndication ?? ''} aria-describedby={['sli-help', errId('serviceLevelIndication')].filter(Boolean).join(' ')} />
+        <span id="sli-help" class="field-help">{t.portal.offering.sliHelp}</span>
+        <FieldError id="serviceLevelIndication-error" issues={issues.serviceLevelIndication} />
+      </div>
+
+      <div class:list={['field', { 'field--invalid': invalid('description') }]}>
+        <label for="description">{t.fields.description} (optioneel)</label>
+        <textarea id="description" name="description" rows="4" maxlength="600" aria-describedby={['desc-help', errId('description')].filter(Boolean).join(' ')}>{values.description ?? ''}</textarea>
+        <span id="desc-help" class="field-help">{t.portal.offering.descriptionHelp}</span>
+        <FieldError id="description-error" issues={issues.description} />
+      </div>
+
+      <div class:list={['field', { 'field--invalid': invalid('product') || !!productError }]}>
+        <label for="productName">{t.portal.offering.productName}</label>
+        <input id="productName" name="productName" type="text" maxlength="200" value={values.product?.name ?? ''} aria-describedby="product-error" />
+      </div>
+      <div class:list={['field', { 'field--invalid': invalid('product') || !!productError }]}>
+        <label for="productUrl">{t.portal.offering.productUrl}</label>
+        <input id="productUrl" name="productUrl" type="url" value={values.product?.url ?? ''} aria-describedby="product-help product-error" />
+        <span id="product-help" class="field-help">{t.portal.offering.productHelp}</span>
+        <FieldError id="product-error" issues={issues.product} messages={productError ? [productError] : []} />
+      </div>
+
+      <button type="submit">{t.portal.offering.save}</button>
+    </form>
+  )}
+</Base>

@@ -1,7 +1,8 @@
 /**
  * Rooktest tegen een draaiende server (productiebuild), bijv. de Docker-container:
  *   SMOKE_URL=http://localhost:4400 npx vitest run tests/smoke
- * Zonder SMOKE_URL wordt deze test overgeslagen.
+ * Zonder SMOKE_URL wordt deze test overgeslagen. Met SMOKE_LOGIN_LINK (uit npm run admin:login-link)
+ * wordt ook de volledige inlogflow doorlopen.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -74,5 +75,53 @@ describe.skipIf(!BASE)('productieserver', () => {
 
   it('healthz', async () => {
     expect((await get('/healthz')).status).toBe(200);
+  });
+
+  it('portaal zonder sessie: doorverwijzing naar inloggen, niet in cache, geen cookie', async () => {
+    const r = await get('/portaal/aanbod');
+    expect(r.status).toBe(303);
+    expect(r.headers.get('location')).toBe('/portaal/inloggen');
+    expect(r.headers.get('cache-control')).toBe('no-store');
+    expect(r.headers.get('set-cookie')).toBeNull();
+  });
+
+  it('inloglink aanvragen: zelfde antwoord voor elk adres, geen cookie', async () => {
+    const ask = async (email: string) => {
+      const r = await get('/portaal/inloggen', { method: 'POST', body: new URLSearchParams({ email }), headers: { Origin: BASE!, 'Content-Type': 'application/x-www-form-urlencoded' } });
+      expect(r.headers.get('set-cookie')).toBeNull();
+      return (await r.text()).replace(/value="[^"]*"/g, '');
+    };
+    const a = await ask('demo@aanbieder-c.example');
+    const b = await ask('onbekend@elders.example');
+    expect(a).toBe(b);
+    expect(a).toContain('Als dit adres bij een deelnemer hoort');
+  });
+
+  it.skipIf(!process.env.SMOKE_LOGIN_LINK)('volledige inlogflow met sessiecookie', async () => {
+    const link = new URL(process.env.SMOKE_LOGIN_LINK!);
+    const token = link.searchParams.get('token')!;
+    // Openen verbruikt de link niet (virusscanners).
+    expect(await (await get(`/portaal/inloggen/bevestigen?token=${token}`)).text()).toContain('type="submit"');
+    const login = await get('/portaal/inloggen/bevestigen', { method: 'POST', body: new URLSearchParams({ token }), headers: { Origin: BASE!, 'Content-Type': 'application/x-www-form-urlencoded' } });
+    expect(login.status).toBe(303);
+    const setCookie = login.headers.get('set-cookie')!;
+    expect(setCookie).toMatch(/^dssp_sessie=[A-Za-z0-9_-]{40,};/);
+    expect(setCookie).toContain('Path=/portaal');
+    expect(setCookie).toMatch(/HttpOnly/i);
+    expect(setCookie).toMatch(/Secure/i);
+    expect(setCookie).toMatch(/SameSite=Lax/i);
+    const cookie = setCookie.split(';')[0]!;
+
+    const dash = await get('/portaal', { headers: { Cookie: cookie } });
+    expect(dash.status).toBe(200);
+    expect(await dash.text()).toContain('Uitloggen');
+
+    // Tweede keer dezelfde link: verbruikt.
+    const again = await get('/portaal/inloggen/bevestigen', { method: 'POST', body: new URLSearchParams({ token }), headers: { Origin: BASE!, 'Content-Type': 'application/x-www-form-urlencoded' } });
+    expect(await again.text()).toContain('verlopen of al gebruikt');
+
+    const out = await get('/portaal/uitloggen', { method: 'POST', headers: { Cookie: cookie, Origin: BASE! } });
+    expect(out.status).toBe(303);
+    expect((await get('/portaal', { headers: { Cookie: cookie } })).status).toBe(303);
   });
 });

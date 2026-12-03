@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  check,
   customType,
   date,
   index,
@@ -115,7 +116,9 @@ export const providers = pgTable(
     hiddenAt: timestamp('hidden_at', { withTimezone: true }),
     lastConfirmedAt: timestamp('last_confirmed_at', { withTimezone: true }),
     lastChangedAt: timestamp('last_changed_at', { withTimezone: true }),
-    /** Gezet zodra een bron 30 dagen niet bevestigd is (M3); leeg = in orde. */
+    /** Route B: tijdstip van de laatste halfjaarlijkse herinnering. */
+    reminderSentAt: timestamp('reminder_sent_at', { withTimezone: true }),
+    /** Gezet zodra gegevens 30 dagen na een herinnering (B) of na de eerste ophaalfout (A) niet bevestigd zijn; leeg = in orde. */
     unconfirmedSince: timestamp('unconfirmed_since', { withTimezone: true }),
   },
   (t) => [uniqueIndex('provider_registration_unique').on(t.registrationIcd, t.registrationIdentifier)],
@@ -177,4 +180,79 @@ export const auditLog = pgTable('audit_log', {
   action: text('action').notNull(),
   target: text('target'),
   details: jsonb('details'),
+});
+
+// ---------------------------------------------------------------------------
+// Aanbiedersdeel: gebruikers, inloggen, concepten (M2)
+// ---------------------------------------------------------------------------
+
+export const users = pgTable(
+  'app_user',
+  {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** Altijd in kleine letters opgeslagen. */
+  email: text('email').notNull().unique(),
+  /** 'provider' | 'admin' */
+  role: text('role').notNull(),
+  /** Verplicht bij rol 'provider'; een gebruiker hoort bij precies één aanbieder. */
+  providerId: uuid('provider_id').references(() => providers.id),
+  invitedBy: text('invited_by'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
+  disabledAt: timestamp('disabled_at', { withTimezone: true }),
+  },
+  (t) => [
+    check('app_user_role_provider', sql`(${t.role} = 'provider' and ${t.providerId} is not null) or (${t.role} = 'admin' and ${t.providerId} is null)`),
+  ],
+);
+
+/** Eenmalige inloglinks. Alleen de SHA-256-hash van het token wordt bewaard. */
+export const loginTokens = pgTable('login_token', {
+  tokenHash: text('token_hash').primaryKey(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+});
+
+/** Sessies. Alleen de SHA-256-hash van het sessie-id wordt bewaard. */
+export const sessions = pgTable(
+  'session',
+  {
+    idHash: text('id_hash').primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [index('session_user_idx').on(t.userId)],
+);
+
+/**
+ * Concept van het aanbod (route B). Bewerken gebeurt hierin; pas bij "Publiceren" gaat het
+ * via publishOffering() naar de openbare catalogus.
+ */
+export const offeringDrafts = pgTable('offering_draft', {
+  providerId: uuid('provider_id')
+    .primaryKey()
+    .references(() => providers.id),
+  document: jsonb('document').notNull(),
+  /** Telt op bij elke wijziging; formulieren sturen het mee om gelijktijdig bewerken te herkennen. */
+  revision: integer('revision').notNull().default(1),
+  /** Nieuw logo dat bij publiceren wordt overgenomen (al genormaliseerd naar WebP). */
+  logo: bytea('logo'),
+  /** 'keep' | 'replace' | 'remove' */
+  logoAction: text('logo_action').notNull().default('keep'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedBy: text('updated_by'),
+});
+
+/** Eenvoudige teller per sleutel en tijdvenster (inloglinks, URL-test). */
+export const rateLimits = pgTable('rate_limit', {
+  key: text('key').primaryKey(),
+  count: integer('count').notNull(),
+  resetAt: timestamp('reset_at', { withTimezone: true }).notNull(),
 });

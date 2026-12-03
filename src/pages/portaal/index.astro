@@ -1,0 +1,112 @@
+---
+import Base from '../../layouts/Base.astro';
+import IssueList from '../../components/IssueList.astro';
+import { t, formatDate } from '../../i18n';
+import { routes } from '../../lib/routes';
+import { groupIssues } from '../../lib/issues';
+import { getDb } from '../../server/db/client';
+import { eq } from 'drizzle-orm';
+import { providers } from '../../server/db/schema';
+import { notice, portalRoutes, requireUser } from '../../server/portal';
+import { confirmPublished, draftHasChanges, DraftNotAllowedError, latestVersion, loadDraft, validateDraftDocument } from '../../server/services/draft';
+import { reminderPending } from '../../server/services/reminders';
+import type { OfferingDocument } from '../../domain/offering/types';
+
+const user = requireUser(Astro);
+if (user instanceof Response) return user;
+const db = await getDb();
+
+let error: string | undefined;
+if (Astro.request.method === 'POST' && user.provider) {
+  try {
+    await confirmPublished(db, user.provider.id, user.email);
+    return Astro.redirect(`${portalRoutes.home}?melding=bevestigd`, 303);
+  } catch (e) {
+    if (!(e instanceof DraftNotAllowedError)) throw e;
+    error = e.message;
+  }
+}
+
+let info: Awaited<ReturnType<typeof load>> | undefined;
+async function load(providerId: string) {
+  const [p] = await db.select().from(providers).where(eq(providers.id, providerId));
+  const version = await latestVersion(db, providerId);
+  const editable = p!.status === 'active' && p!.route === 'portal';
+  const draft = editable ? await loadDraft(db, providerId) : null;
+  // Aandachtspunten opnieuw bepalen: het services model kan sinds publicatie zijn gewijzigd.
+  const current = version ? await validateDraftDocument(db, providerId, version.document as OfferingDocument) : null;
+  return {
+    p: p!,
+    version,
+    editable,
+    changed: draft ? await draftHasChanges(db, providerId, draft) : false,
+    issues: current ? groupIssues(current.issues.filter((i) => i.severity !== 'info')) : null,
+    doc: version?.document,
+  };
+}
+if (user.provider) info = await load(user.provider.id);
+const message = notice(Astro.url);
+---
+<Base title={t.portal.dashboard.title} portal portalUser={user}>
+  <h1>{info ? info.p.name : t.portal.dashboard.adminTitle}</h1>
+  {message && <p class="notice" role="status">{message}</p>}
+  {error && <p class="result-banner result-banner--error" role="alert">{error}</p>}
+
+  {!info && <p>{t.portal.dashboard.adminNote}</p>}
+
+  {info && (
+    <>
+      {info.p.status !== 'active' && <p class="result-banner result-banner--error">{t.portal.dashboard.terminated}</p>}
+      {info.p.status === 'active' && info.p.unconfirmedSince && <p class="result-banner result-banner--warn">{t.portal.dashboard.unconfirmed}</p>}
+      {info.p.status === 'active' && !info.p.unconfirmedSince && reminderPending(info.p) && <p class="result-banner result-banner--warn">{t.portal.dashboard.reminderDue}</p>}
+
+      <div class="status-grid">
+        <div class="status-card">
+          <h2>{t.portal.dashboard.status}</h2>
+          <p>{info.p.status !== 'active' ? t.fields.none : info.p.hiddenReason ? t.portal.dashboard.hidden : t.portal.dashboard.active}</p>
+          {info.p.status === 'active' && info.p.hiddenReason && <p class="small">{t.portal.dashboard.hiddenReason}: {info.p.hiddenReason}</p>}
+        </div>
+        <div class="status-card">
+          <h2>{t.portal.dashboard.route}</h2>
+          <p>{info.p.route === 'file' ? t.portal.dashboard.routeFile : t.portal.dashboard.routePortal}</p>
+        </div>
+        <div class="status-card">
+          <h2>{t.portal.dashboard.lastPublished}</h2>
+          <p>{info.version ? formatDate(info.version.publishedAt) : t.portal.dashboard.never}</p>
+        </div>
+        <div class="status-card">
+          <h2>{t.portal.dashboard.lastConfirmed}</h2>
+          <p>{info.p.lastConfirmedAt ? formatDate(info.p.lastConfirmedAt) : t.portal.dashboard.never}</p>
+        </div>
+      </div>
+
+      {info.p.route === 'file' && <p>{t.portal.dashboard.routeFileNote}</p>}
+
+      {info.editable && (
+        <p>
+          {info.changed ? t.portal.dashboard.draftChanged : t.portal.dashboard.draftClean}{' '}
+          {info.changed && <a href={portalRoutes.publish}>{t.portal.dashboard.toPublish}</a>}
+        </p>
+      )}
+
+      {info.p.status === 'active' && info.version && (
+        <form method="post" action={portalRoutes.home}>
+          <button type="submit" class="button--secondary">{t.portal.dashboard.confirm}</button>
+        </form>
+      )}
+
+      {info.issues && (
+        <section>
+          <h2>{t.portal.dashboard.issuesTitle}</h2>
+          {info.issues.errors.length + info.issues.warnings.length === 0 && <p>{t.portal.dashboard.noIssues}</p>}
+          <IssueList title={t.validator.errors} issues={info.issues.errors} kind="error" doc={info.doc} />
+          <IssueList title={t.validator.warnings} issues={info.issues.warnings} kind="warning" doc={info.doc} />
+        </section>
+      )}
+
+      {info.p.status === 'active' && !info.p.hiddenReason && info.version && (
+        <p><a href={routes.provider(info.p.slug)}>{t.portal.dashboard.publicPage}</a></p>
+      )}
+    </>
+  )}
+</Base>

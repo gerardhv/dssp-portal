@@ -19,6 +19,25 @@ services:
     security_opt: [no-new-privileges:true]
     networks: [internal, egress]
 
+  # Dagelijkse taken: halfjaarlijkse herinneringen, opruimen; in M3 ook het ophalen van route A.
+  worker:
+    image: dssp-catalogus:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://dssp:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD ontbreekt}@db:5432/dssp
+      PUBLIC_BASE_URL: https://${DOMAIN:-dssp.coe-dsc.nl}
+    entrypoint: ["npx", "--no-install", "tsx", "scripts/worker.ts"]
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    read_only: true
+    tmpfs: [/tmp, /home/node/.npm]
+    security_opt: [no-new-privileges:true]
+    networks: [internal, egress]
+
   db:
     image: postgres:16-alpine
     restart: unless-stopped
