@@ -1,0 +1,125 @@
+---
+import Base from '../../layouts/Base.astro';
+import { routes } from '../../lib/routes';
+import { offeringSchema as schema } from '../../domain/offering/validate';
+import example from '../../../seed/offering-example.json';
+
+type Prop = Record<string, unknown> & { description?: string; type?: string; enum?: string[]; maxLength?: number; $ref?: string; items?: Prop; pattern?: string; format?: string; minItems?: number; anyOf?: Prop[] };
+
+/** Leesbare beschrijving van een veld, rechtstreeks uit het schema. */
+function describe(p: Prop): { type: string; rules: string[] } {
+  const rules: string[] = [];
+  const ref = p.$ref?.split('/').pop();
+  let type = p.type ?? (p.enum ? 'keuze' : 'string');
+  if (ref === 'httpsUrl') { type = 'URL'; rules.push('begint met https://'); }
+  if (ref === 'plainText') rules.push('platte tekst');
+  if (ref === 'singleLine') rules.push('één regel, niet leeg');
+  if (p.format === 'date') { type = 'datum'; rules.push('JJJJ-MM-DD'); }
+  if (p.anyOf) { type = 'tekst'; rules.push('e-mailadres of https-URL'); }
+  if (p.maxLength) rules.push(`max. ${p.maxLength} tekens`);
+  if (p.enum) rules.push(`één van: ${p.enum.map((v) => `"${v}"`).join(', ')}`);
+  if (p.type === 'array' && p.items) {
+    type = 'lijst';
+    if (p.minItems) rules.push(`minstens ${p.minItems}`);
+    if (p.items.enum) rules.push(`waarden uit: ${p.items.enum.map((v) => `"${v}"`).join(', ')}`);
+    else if (p.items.$ref) rules.push('lijst van namen');
+  }
+  if (p.pattern && !ref) rules.push(`patroon ${p.pattern}`);
+  if (p.type === 'object') type = 'object';
+  return { type, rules };
+}
+
+function rows(obj: { properties: Record<string, Prop>; required?: string[] }) {
+  return Object.entries(obj.properties).map(([name, p]) => ({ name, required: obj.required?.includes(name) ?? false, ...describe(p), description: p.description ?? '' }));
+}
+
+const top = rows(schema as unknown as { properties: Record<string, Prop>; required: string[] });
+const provider = rows(schema.$defs.provider as unknown as { properties: Record<string, Prop>; required: string[] });
+const capability = rows(schema.$defs.capability as unknown as { properties: Record<string, Prop>; required: string[] });
+const product = rows(schema.$defs.capability.properties.product as unknown as { properties: Record<string, Prop>; required: string[] });
+const sections = [
+  { id: 'bestand', title: 'Het bestand', rows: top },
+  { id: 'provider', title: 'provider', rows: provider },
+  { id: 'capability', title: 'capabilities[]', rows: capability },
+  { id: 'product', title: 'capabilities[].product', rows: product },
+];
+---
+<Base title="Specificatie aanbodbestand v1" description="Leesbare specificatie van het aanbodformaat, versie 1.">
+  <p class="breadcrumb"><a href={routes.developers}>Ontwikkelaars</a></p>
+  <h1>Specificatie aanbodbestand, versie 1</h1>
+  <div class="prose">
+    <p class="lead">
+      Elke aanbieder beschrijft zijn aanbod in één JSON-bestand. Route A (zelf publiceren) en route B (registreren in de portal) leveren exact hetzelfde formaat op.
+      Het formaat is vastgelegd in <a href={routes.schema}>JSON Schema (draft 2020-12)</a>; deze pagina wordt rechtstreeks uit dat schema gegenereerd.
+    </p>
+    <h2>Uitgangspunten</h2>
+    <ul>
+      <li><strong>Versie.</strong> <code>schemaVersion</code> is <code>1.x</code>. Een lezer van versie 1 accepteert elke 1.x; nieuwe velden in een minor-versie breken oudere lezers niet.</li>
+      <li><strong>Onbekende velden</strong> worden genegeerd. De validator meldt ze als informatie, zodat je tikfouten in veldnamen ziet.</li>
+      <li><strong>Keuzelijstwaarden</strong> zijn exact de Engelse waarden uit het services model.</li>
+      <li><strong><code>serviceCode</code> is leidend.</strong> <code>serviceName</code> is er alleen voor de leesbaarheid; de portal toont altijd naam en definitie uit het model.</li>
+      <li><strong>Tekst</strong> is platte tekst. HTML wordt niet geïnterpreteerd. URL's beginnen altijd met <code>https://</code>.</li>
+      <li><strong>Geen prijzen,</strong> tarieven of kortingen, ook niet in vrije tekstvelden.</li>
+      <li><strong><code>@context</code></strong> is gereserveerd voor een latere JSON-LD-uitbreiding en wordt in versie 1 genegeerd.</li>
+    </ul>
+    <p>Aanbevolen locatie voor route A: <code>https://&lt;jouw-domein&gt;/.well-known/data-space-offering.json</code>, geserveerd als <code>application/json</code>, maximaal 1 MB.</p>
+  </div>
+
+  {sections.map((s) => (
+    <section>
+      <h2 id={s.id}><code>{s.title}</code></h2>
+      <div class="table-wrap" role="region" aria-labelledby={s.id} tabindex="0">
+        <table>
+          <thead><tr><th scope="col">Veld</th><th scope="col">Verplicht</th><th scope="col">Type</th><th scope="col">Regels</th><th scope="col">Toelichting</th></tr></thead>
+          <tbody>
+            {s.rows.map((r) => (
+              <tr>
+                <th scope="row"><code>{r.name}</code></th>
+                <td>{r.required ? 'ja' : 'nee'}</td>
+                <td>{r.type}</td>
+                <td>{r.rules.join('; ') || '—'}</td>
+                <td>{r.description || '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  ))}
+
+  <div class="prose">
+    <h2 id="regels">Controles bovenop het schema</h2>
+    <p>Deze controles gebruiken de referentiedata van de portal. Ze zijn voor route A, route B en de validator dezelfde code.</p>
+  </div>
+  <div class="table-wrap" role="region" aria-labelledby="regels" tabindex="0">
+    <table>
+      <thead><tr><th scope="col">Controle</th><th scope="col">Gevolg</th></tr></thead>
+      <tbody>
+        <tr><td><code>serviceCode</code> bestaat niet in het services model</td><td>Fout</td></tr>
+        <tr><td><code>serviceCode</code> verwijst naar een vervallen dienst</td><td>Waarschuwing; de regel wordt niet openbaar getoond</td></tr>
+        <tr><td><code>serviceName</code> wijkt af van de naam in het model</td><td>Waarschuwing</td></tr>
+        <tr><td>Standaard staat niet op de <a href={routes.servicesJson}>standaardenlijst</a></td><td>Waarschuwing; niet gepubliceerd tot de beheerder hem toevoegt</td></tr>
+        <tr><td>Zelfde <code>serviceCode</code> + productnaam komt twee keer voor</td><td>Fout</td></tr>
+        <tr><td><code>registrationId</code> past niet bij het register (bijv. KvK = 8 cijfers)</td><td>Fout</td></tr>
+        <tr><td><code>registrationId</code> is niet die van de geregistreerde deelnemer</td><td>Fout</td></tr>
+        <tr><td>ICD-code is niet bekend bij de portal</td><td>Waarschuwing</td></tr>
+        <tr><td>Vrije tekst lijkt een prijs of korting te bevatten</td><td>Waarschuwing</td></tr>
+        <tr><td>Onbekend veld</td><td>Informatie; het veld wordt genegeerd</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="prose">
+    <p>Bij één of meer fouten wordt het hele bestand afgewezen en blijft de laatst geldige versie staan. Waarschuwingen houden publicatie niet tegen.</p>
+
+    <h2 id="registratie">Organisatie-identificatie</h2>
+    <p>
+      <code>registrationId</code> heeft de vorm <code>{'{ICD}:{identifier}'}</code> volgens ISO/IEC 6523, zoals ook in Peppol.
+      Voorbeelden: <code>0106:12345678</code> (KvK, Nederland) en <code>0208:0123456789</code> (KBO, België).
+      De bekende ICD-codes staan in <a href={routes.servicesJson}><code>services.json</code></a> onder <code>registrationSchemes</code>.
+    </p>
+
+    <h2 id="voorbeeld">Voorbeeld</h2>
+    <p>Ook te downloaden als <a href={routes.exampleJson}><code>/examples/offering.json</code></a>, of te openen in de <a href={`${routes.validator}?voorbeeld`}>validator</a>.</p>
+  </div>
+  <pre><code>{JSON.stringify(example, null, 2)}</code></pre>
+</Base>

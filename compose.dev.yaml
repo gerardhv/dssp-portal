@@ -1,0 +1,16 @@
+# Optioneel voor lokaal ontwikkelen tegen PostgreSQL en een test-mailserver.
+#   docker compose -f compose.dev.yaml up -d
+#   DATABASE_URL=postgres://dssp:dssp@localhost:5432/dssp npm run dev
+# Mailpit (vanaf M2): http://localhost:8025
+name: dssp-dev
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_DB: dssp, POSTGRES_USER: dssp, POSTGRES_PASSWORD: dssp }
+    ports: ["5432:5432"]
+    volumes: [dev-db:/var/lib/postgresql/data]
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["1025:1025", "8025:8025"]
+volumes:
+  dev-db:

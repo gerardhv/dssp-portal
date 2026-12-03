@@ -1,0 +1,70 @@
+---
+import Base from '../layouts/Base.astro';
+import CodeBadge from '../components/CodeBadge.astro';
+import { t } from '../i18n';
+import { routes } from '../lib/routes';
+import { searchCatalogue } from '../lib/search';
+import { getDb } from '../server/db/client';
+import { loadPublicCatalogue } from '../server/catalogue';
+
+const q = Astro.url.searchParams.get('q') ?? '';
+const cat = await loadPublicCatalogue(await getDb());
+const r = searchCatalogue(cat, q);
+---
+<Base title={q ? `${t.search.title}: ${q}` : t.search.title} offering={r.total > 0}>
+  <h1>{t.search.title}</h1>
+  <form class="search-form" role="search" method="get" action={routes.search}>
+    <label class="visually-hidden" for="q">{t.nav.searchLabel}</label>
+    <input id="q" type="search" name="q" value={q} placeholder={t.search.placeholder} />
+    <button type="submit">{t.nav.searchButton}</button>
+  </form>
+  <p class="small muted">{t.search.hint}</p>
+
+  {r.query && <p role="status"><strong>{r.total ? t.search.results(r.total, r.query) : t.search.noResults(r.query)}</strong></p>}
+
+  {r.services.length > 0 && (
+    <section>
+      <h2>{t.search.services} ({r.services.length})</h2>
+      <ul class="results">
+        {r.services.map((s) => <li><CodeBadge code={s.code} categoryKey={s.categoryKey} /> <a href={routes.service(s.code)}>{s.name}</a><br /><span class="small">{s.definition}</span></li>)}
+      </ul>
+    </section>
+  )}
+  {r.providers.length > 0 && (
+    <section>
+      <h2>{t.search.providers} ({r.providers.length})</h2>
+      <ul class="results">
+        {r.providers.map((p) => <li><a href={routes.provider(p.slug)}>{p.name}</a>{p.description && <><br /><span class="small">{p.description}</span></>}</li>)}
+      </ul>
+    </section>
+  )}
+  {r.capabilities.length > 0 && (
+    <section>
+      <h2>{t.search.capabilities} ({r.capabilities.length})</h2>
+      <ul class="results">
+        {r.capabilities.map(({ capability: c, provider: p, service: s }) => (
+          <li>
+            <CodeBadge code={s.code} categoryKey={s.categoryKey} /> <a href={routes.service(s.code)}>{s.name}</a> — <a href={routes.provider(p.slug)}>{p.name}</a>
+            {c.productName && <span class="muted"> ({c.productName})</span>}
+            {c.description && <><br /><span class="small">{c.description}</span></>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
+  {r.standards.length > 0 && (
+    <section>
+      <h2>{t.search.standards} ({r.standards.length})</h2>
+      <ul class="results">
+        {r.standards.map((s) => (
+          <li>
+            <strong>{s.name}</strong> <span class="muted small">({s.type})</span>
+            {s.uses.length > 0 && (
+              <><br /><span class="small">{t.search.standardUsedBy}: {s.uses.map((u, i) => <>{i > 0 && '; '}<a href={routes.provider(u.provider.slug)}>{u.provider.name}</a> ({u.service.code})</>)}</span></>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
+</Base>

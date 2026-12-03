@@ -1,0 +1,79 @@
+# Productie-uitrol op één server: docker compose up -d
+# Vereist een .env-bestand (zie .env.example) en een DNS-record voor ${DOMAIN}.
+name: dssp
+
+services:
+  app:
+    build: .
+    image: dssp-catalogus:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://dssp:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD ontbreekt}@db:5432/dssp
+      PUBLIC_BASE_URL: https://${DOMAIN:-dssp.coe-dsc.nl}
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    tmpfs: [/tmp, /home/node/.npm]
+    security_opt: [no-new-privileges:true]
+    networks: [internal, egress]
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dssp
+      POSTGRES_USER: dssp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD ontbreekt}
+    volumes: [db-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U dssp -d dssp]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [internal]
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN:-dssp.coe-dsc.nl}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [app]
+    networks: [internal, egress]
+
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD ontbreekt}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
+    volumes: [./backups:/backups]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          f=/backups/dssp-$$(date +%Y%m%d-%H%M%S).sql.gz
+          pg_dump -h db -U dssp dssp | gzip > "$$f" && echo "Back-up gemaakt: $$f"
+          find /backups -name 'dssp-*.sql.gz' -mtime +$$BACKUP_KEEP_DAYS -delete
+          sleep 86400
+        done
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [internal]
+
+networks:
+  internal:
+    internal: true
+  egress: {}
+
+volumes:
+  db-data:
+  caddy-data:
+  caddy-config:

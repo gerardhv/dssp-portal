@@ -1,0 +1,65 @@
+{
+  "$schema": "https://dssp.coe-dsc.nl/schema/offering/v1.json",
+  "schemaVersion": "1.0",
+  "updated": "2026-11-20",
+  "provider": {
+    "name": "Aanbieder A B.V.",
+    "registrationId": "0106:00000001",
+    "website": "https://www.aanbieder-a.example",
+    "description": "Fictieve aanbieder voor demonstratie. Levert connectorsoftware en beheert connectoren voor deelnemers aan data-deelinitiatieven.",
+    "roles": ["Technology provider", "Operator"],
+    "contact": "https://www.aanbieder-a.example/contact"
+  },
+  "capabilities": [
+    {
+      "serviceCode": "P17",
+      "serviceName": "Connector and Participant Agent Runtime",
+      "deliveryModel": ["Managed service", "Fully managed SaaS"],
+      "environmentSuitability": ["Production standard", "Production high volume"],
+      "supportedStandards": ["Dataspace Protocol (DSP)", "iSHARE", "Voorbeeldprotocol X"],
+      "maturity": "Proven in production",
+      "serviceLevelIndication": "99,9% beschikbaarheid, reactietijd < 4 uur",
+      "description": "Installatie, configuratie, monitoring en patching van de connector van de deelnemer.",
+      "product": { "name": "A-Connect", "url": "https://www.aanbieder-a.example/a-connect" }
+    },
+    {
+      "serviceCode": "P17",
+      "deliveryModel": ["Self-hosted software"],
+      "environmentSuitability": ["Testbed", "Production standard"],
+      "supportedStandards": ["Dataspace Protocol (DSP)"],
+      "maturity": "Available",
+      "description": "Lichte connector om zelf te hosten, met ondersteuning op afroep.",
+      "product": { "name": "A-Connect Lite" }
+    },
+    {
+      "serviceCode": "P2",
+      "deliveryModel": ["Self-hosted software", "Managed service"],
+      "environmentSuitability": ["Production standard"],
+      "supportedStandards": ["Dataspace Protocol (DSP)", "ODRL"],
+      "maturity": "Proven in production",
+      "product": { "name": "A-Connect" }
+    },
+    {
+      "serviceCode": "P3",
+      "deliveryModel": ["Self-hosted software", "Managed service"],
+      "environmentSuitability": ["Production standard"],
+      "supportedStandards": ["Dataspace Protocol (DSP)"],
+      "maturity": "Proven in production",
+      "product": { "name": "A-Connect" }
+    },
+    {
+      "serviceCode": "P11",
+      "deliveryModel": ["Managed service"],
+      "environmentSuitability": ["Production standard", "Production high volume"],
+      "supportedStandards": ["REST (Representational State Transfer)"],
+      "maturity": "Available"
+    },
+    {
+      "serviceCode": "F19",
+      "deliveryModel": ["Fully managed SaaS", "Professional and implementation services"],
+      "environmentSuitability": ["Testbed"],
+      "maturity": "Available",
+      "description": "Testomgeving met referentieconnectoren en testscenario's voor nieuwe deelnemers."
+    }
+  ]
+}

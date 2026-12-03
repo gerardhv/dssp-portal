@@ -1,0 +1,41 @@
+---
+import Base from '../../layouts/Base.astro';
+import CodeBadge from '../../components/CodeBadge.astro';
+import { t } from '../../i18n';
+import { routes, CATEGORY_CLASS } from '../../lib/routes';
+import { getDb } from '../../server/db/client';
+import { loadPublicCatalogue } from '../../server/catalogue';
+
+const cat = await loadPublicCatalogue(await getDb());
+const providerCount = (code: string) => new Set((cat.capabilitiesByService.get(code) ?? []).map((c) => c.providerId)).size;
+---
+<Base title={t.services.title} description={t.services.intro} offering>
+  <h1>{t.services.title}</h1>
+  <p class="lead">{t.services.intro}</p>
+  <p><a href={routes.page('services-model')}>{t.services.readMore}</a></p>
+
+  {cat.categories.map((c) => {
+    const list = cat.services.filter((s) => s.categoryKey === c.key);
+    return (
+      <section class={CATEGORY_CLASS[c.key]} aria-labelledby={`cat-${c.key}`}>
+        <h2 id={`cat-${c.key}`} class="category-head">{c.name} <span class="muted small">({list.length})</span></h2>
+        <p class="muted">{c.description}</p>
+        <ul class="service-list">
+          {list.map((s) => {
+            const n = providerCount(s.code);
+            return (
+              <li>
+                <CodeBadge code={s.code} categoryKey={s.categoryKey} />
+                <div>
+                  <h3><a href={routes.service(s.code)}>{s.name}</a></h3>
+                  <p>{s.definition}</p>
+                </div>
+                <span class:list={['service-count', { 'service-count--zero': n === 0 }]}>{t.services.countLabel(n)}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    );
+  })}
+</Base>

@@ -1,0 +1,12 @@
+---
+import { t, formatDate, isoDate } from '../i18n';
+import type { PublicProvider } from '../server/catalogue';
+interface Props { provider: PublicProvider }
+const { provider: p } = Astro.props;
+---
+<p class="meta-line" data-testid="provider-meta">
+  <span>{t.fields.lastChanged}: <time datetime={isoDate(p.lastChangedAt)}>{formatDate(p.lastChangedAt)}</time></span>
+  <span>{t.fields.source}: {t.source[p.route]}</span>
+  <span>{t.source.suppliedBy}</span>
+  {p.notRecentlyConfirmed && <span><span class="status-flag" title={t.source.notRecentlyConfirmedHelp}>{t.source.notRecentlyConfirmed}</span></span>}
+</p>

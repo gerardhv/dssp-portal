@@ -1,0 +1,36 @@
+[
+  {
+    "slug": "aanbieder-a",
+    "registrationIcd": "0106",
+    "registrationIdentifier": "00000001",
+    "registeredDomain": "aanbieder-a.example",
+    "mouVersion": "1.0",
+    "registeredAt": "2026-10-01",
+    "route": "file",
+    "sourceUrl": "https://www.aanbieder-a.example/.well-known/data-space-offering.json",
+    "offering": "providers/aanbieder-a.json",
+    "logo": "logos/aanbieder-a.svg"
+  },
+  {
+    "slug": "aanbieder-b",
+    "registrationIcd": "0106",
+    "registrationIdentifier": "00000002",
+    "registeredDomain": "aanbieder-b.example",
+    "mouVersion": "1.0",
+    "registeredAt": "2026-10-15",
+    "route": "portal",
+    "offering": "providers/aanbieder-b.json",
+    "logo": "logos/aanbieder-b.svg"
+  },
+  {
+    "slug": "aanbieder-c",
+    "registrationIcd": "0208",
+    "registrationIdentifier": "0000000003",
+    "registeredDomain": "aanbieder-c.example",
+    "mouVersion": "1.0",
+    "registeredAt": "2026-11-02",
+    "route": "portal",
+    "offering": "providers/aanbieder-c.json",
+    "logo": "logos/aanbieder-c.svg"
+  }
+]

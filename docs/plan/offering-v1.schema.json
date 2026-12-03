@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dssp.coe-dsc.nl/schema/offering/v1.json",
+  "title": "Data Sharing Solution Providers – offering file, version 1",
+  "description": "Describes one provider and the services from the Data Space Services Model it can deliver. Unknown properties are ignored by consumers, so newer minor versions do not break older readers. Checks that need reference data (known service codes, known standards, KvK match, uniqueness of service + product) are performed by the portal on top of this schema.",
+  "type": "object",
+  "required": ["schemaVersion", "updated", "provider", "capabilities"],
+  "properties": {
+    "$schema": {
+      "description": "URL of this schema. Informative.",
+      "type": "string",
+      "maxLength": 2048
+    },
+    "@context": {
+      "description": "Reserved for a future JSON-LD context. Ignored in version 1."
+    },
+    "schemaVersion": {
+      "description": "Format version. A version 1 reader accepts every 1.x file.",
+      "type": "string",
+      "pattern": "^1\\.(0|[1-9][0-9]*)$"
+    },
+    "updated": {
+      "description": "Date on which the provider last changed this file (YYYY-MM-DD).",
+      "type": "string",
+      "format": "date"
+    },
+    "provider": { "$ref": "#/$defs/provider" },
+    "capabilities": {
+      "type": "array",
+      "maxItems": 250,
+      "items": { "$ref": "#/$defs/capability" }
+    }
+  },
+
+  "$defs": {
+    "plainText": {
+      "description": "Plain text. No markup is interpreted; control characters other than line breaks and tabs are not allowed.",
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]*$"
+    },
+    "singleLine": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\u0000-\\u001F\\u007F]*\\S[^\\u0000-\\u001F\\u007F]*$"
+    },
+    "httpsUrl": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https://[^\\s]+$",
+      "maxLength": 2048
+    },
+
+    "provider": {
+      "type": "object",
+      "required": ["name", "registrationId", "website", "roles", "contact"],
+      "properties": {
+        "name": { "type": "string", "$ref": "#/$defs/singleLine", "maxLength": 200 },
+        "registrationId": {
+          "description": "Legal registration of the organisation as '{ICD}:{identifier}', where ICD is the four-digit identification scheme code of ISO/IEC 6523, e.g. '0106:12345678' for the Dutch Chamber of Commerce (KvK). Must equal the identifier of the registered participant.",
+          "type": "string",
+          "pattern": "^[0-9]{4}:[A-Za-z0-9][A-Za-z0-9.\\-_/]{0,49}$"
+        },
+        "website": { "$ref": "#/$defs/httpsUrl" },
+        "description": { "type": "string", "$ref": "#/$defs/plainText", "maxLength": 600 },
+        "logoUrl": {
+          "description": "HTTPS URL of a PNG, JPEG, WebP or SVG logo. The portal fetches and stores a copy; visitors never load it from the provider's server.",
+          "$ref": "#/$defs/httpsUrl"
+        },
+        "roles": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["Technology provider", "Operator"] }
+        },
+        "contact": {
+          "description": "General business contact point: an e-mail address or an HTTPS contact page. No personal names.",
+          "anyOf": [
+            { "$ref": "#/$defs/httpsUrl" },
+            { "type": "string", "format": "email", "maxLength": 254 }
+          ]
+        }
+      }
+    },
+
+    "capability": {
+      "type": "object",
+      "required": ["serviceCode", "deliveryModel", "environmentSuitability", "maturity"],
+      "properties": {
+        "serviceCode": {
+          "description": "Code of a service in the Data Space Services Model, e.g. F1, P17, V3. Leading over serviceName.",
+          "type": "string",
+          "pattern": "^[A-Z][0-9]{1,3}$"
+        },
+        "serviceName": {
+          "description": "Name of the service, for readability only. A mismatch with the model gives a warning, not an error.",
+          "type": "string",
+          "maxLength": 200
+        },
+        "deliveryModel": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "Self-hosted software",
+              "Managed service",
+              "Fully managed SaaS",
+              "Professional and implementation services"
+            ]
+          }
+        },
+        "environmentSuitability": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["Testbed", "Production standard", "Production high volume"] }
+        },
+        "supportedStandards": {
+          "description": "Names from the portal's standards list. An unrecognised name is a warning and is not published until it is added to the list.",
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 50,
+          "items": { "type": "string", "$ref": "#/$defs/singleLine", "maxLength": 150 }
+        },
+        "maturity": { "enum": ["In development", "Available", "Proven in production"] },
+        "serviceLevelIndication": {
+          "description": "Short indication, e.g. availability and response time. No prices.",
+          "type": "string",
+          "$ref": "#/$defs/plainText",
+          "maxLength": 200
+        },
+        "description": {
+          "description": "How the provider fills in this service. Plain text, no prices.",
+          "type": "string",
+          "$ref": "#/$defs/plainText",
+          "maxLength": 600
+        },
+        "product": {
+          "type": "object",
+          "required": ["name"],
+          "properties": {
+            "name": { "type": "string", "$ref": "#/$defs/singleLine", "maxLength": 120 },
+            "url": { "$ref": "#/$defs/httpsUrl" }
+          }
+        }
+      }
+    }
+  }
+}

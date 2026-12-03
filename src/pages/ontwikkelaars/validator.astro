@@ -1,0 +1,70 @@
+---
+import Base from '../../layouts/Base.astro';
+import IssueList from '../../components/IssueList.astro';
+import { t } from '../../i18n';
+import { routes } from '../../lib/routes';
+import { groupIssues } from '../../lib/issues';
+import { validateOffering } from '../../domain/offering/validate';
+import type { ValidationResult } from '../../domain/offering/types';
+import { REGISTRATION_ID_PATTERN } from '../../domain/registration';
+import { getDb } from '../../server/db/client';
+import { loadValidationContext } from '../../server/services/offering';
+import example from '../../../seed/offering-example.json';
+
+const MAX = 1_000_000;
+let input = Astro.url.searchParams.has('voorbeeld') ? JSON.stringify(example, null, 2) : '';
+let expected = '';
+let result: ValidationResult | undefined;
+let parsed: unknown;
+let tooLarge = false;
+
+if (Astro.request.method === 'POST') {
+  const len = Number(Astro.request.headers.get('content-length') ?? '0');
+  if (len > MAX * 1.5) tooLarge = true;
+  else {
+    const form = await Astro.request.formData();
+    input = String(form.get('document') ?? '');
+    expected = String(form.get('registrationId') ?? '').trim();
+    if (input.length > MAX) tooLarge = true;
+    else {
+      const ctx = await loadValidationContext(await getDb(), REGISTRATION_ID_PATTERN.test(expected) ? expected : undefined);
+      result = validateOffering(input, ctx);
+      try { parsed = JSON.parse(input); } catch { parsed = undefined; }
+    }
+  }
+}
+const g = result ? groupIssues(result.issues) : undefined;
+---
+<Base title={t.validator.title} description={t.validator.intro}>
+  <p class="breadcrumb"><a href={routes.developers}>{t.nav.developers}</a></p>
+  <h1>{t.validator.title}</h1>
+  <p class="lead">{t.validator.intro}</p>
+  <p class="small">
+    <a href={`${routes.validator}?voorbeeld`}>{t.validator.loadExample}</a> · <a href={routes.spec}>Specificatie</a> · {t.validator.urlTest}
+  </p>
+
+  {tooLarge && <p class="result-banner result-banner--error" role="alert">{t.validator.tooLarge}</p>}
+  {result && g && (
+    <div role="status">
+      <p class:list={['result-banner', result.valid ? (g.warnings.length ? 'result-banner--warn' : 'result-banner--ok') : 'result-banner--error']}>
+        {result.valid ? (g.warnings.length ? t.validator.validWithWarnings : t.validator.valid) : t.validator.invalid}
+      </p>
+      <IssueList title={t.validator.errors} issues={g.errors} kind="error" doc={parsed} />
+      <IssueList title={t.validator.warnings} issues={g.warnings} kind="warning" doc={parsed} />
+      <IssueList title={t.validator.infos} issues={g.infos} kind="info" doc={parsed} />
+    </div>
+  )}
+
+  <form method="post" action={routes.validator}>
+    <p>
+      <label for="document">{t.validator.label}</label><br />
+      <textarea id="document" name="document" rows="20" spellcheck="false" required>{input}</textarea>
+    </p>
+    <p>
+      <label for="registrationId">{t.validator.expectedLabel}</label><br />
+      <input id="registrationId" type="text" name="registrationId" value={expected} pattern="[0-9]{4}:[A-Za-z0-9][A-Za-z0-9.\-_\/]{0,49}" aria-describedby="reg-help" />
+      <br /><span id="reg-help" class="small muted">{t.validator.expectedHelp}</span>
+    </p>
+    <button type="submit">{t.validator.submit}</button>
+  </form>
+</Base>

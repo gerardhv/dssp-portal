@@ -1,0 +1,7 @@
+---
+import { CATEGORY_CLASS, routes } from '../lib/routes';
+interface Props { code: string; categoryKey: string; link?: boolean }
+const { code, categoryKey, link = true } = Astro.props;
+const cls = `code-badge ${CATEGORY_CLASS[categoryKey] ?? ''}`;
+---
+{link ? <a class={cls} href={routes.service(code)}>{code}</a> : <span class={cls}>{code}</span>}

@@ -1,0 +1,10 @@
+---
+import type { PublicProvider } from '../server/catalogue';
+interface Props { provider: PublicProvider }
+const { provider } = Astro.props;
+---
+<div class="logo-box" class:list={[{ 'logo-box--empty': !provider.logoPath }]}>
+  {provider.logoPath
+    ? <img src={provider.logoPath} alt={`Logo ${provider.name}`} width="160" height="80" loading="lazy" decoding="async" />
+    : <span aria-hidden="true">{provider.name}</span>}
+</div>

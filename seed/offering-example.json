@@ -1,0 +1,34 @@
+{
+  "$schema": "https://dssp.coe-dsc.nl/schema/offering/v1.json",
+  "schemaVersion": "1.0",
+  "updated": "2026-12-03",
+  "provider": {
+    "name": "Aanbieder A B.V.",
+    "registrationId": "0106:00000001",
+    "website": "https://www.aanbieder-a.example",
+    "description": "Fictieve aanbieder voor demonstratie. Levert connectorsoftware en beheert deze voor data-deelinitiatieven.",
+    "logoUrl": "https://www.aanbieder-a.example/logo.svg",
+    "roles": ["Technology provider", "Operator"],
+    "contact": "https://www.aanbieder-a.example/contact"
+  },
+  "capabilities": [
+    {
+      "serviceCode": "P17",
+      "serviceName": "Connector and Participant Agent Runtime",
+      "deliveryModel": ["Managed service", "Fully managed SaaS"],
+      "environmentSuitability": ["Production standard"],
+      "supportedStandards": ["iSHARE", "Dataspace Protocol (DSP)"],
+      "maturity": "Proven in production",
+      "serviceLevelIndication": "99,9% beschikbaarheid, reactietijd < 4 uur",
+      "description": "Wij installeren, configureren en bewaken de connector van de deelnemer.",
+      "product": { "name": "Voorbeeld Connector", "url": "https://www.aanbieder-a.example/connector" }
+    },
+    {
+      "serviceCode": "P8",
+      "deliveryModel": ["Self-hosted software"],
+      "environmentSuitability": ["Testbed", "Production standard"],
+      "supportedStandards": ["W3C Verifiable Credentials", "OpenID4VC (OID4VCI / OID4VP)"],
+      "maturity": "Available"
+    }
+  ]
+}

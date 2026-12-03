@@ -1,0 +1,72 @@
+---
+import Base from '../layouts/Base.astro';
+import CodeBadge from '../components/CodeBadge.astro';
+import { t } from '../i18n';
+import { routes, CATEGORY_CLASS } from '../lib/routes';
+import { getDb } from '../server/db/client';
+import { loadPublicCatalogue } from '../server/catalogue';
+
+const cat = await loadPublicCatalogue(await getDb());
+const delivers = new Set(cat.capabilities.map((c) => `${c.serviceCode}|${c.providerId}`));
+const providersFor = (code: string) => cat.providers.filter((p) => delivers.has(`${code}|${p.id}`));
+---
+<Base title={t.matrix.title} description={t.matrix.intro} offering>
+  <h1>{t.matrix.title}</h1>
+  <p class="lead">{t.matrix.intro}</p>
+
+  <div class="matrix-wide">
+    <p class="small muted">{t.matrix.scrollHint}</p>
+    <div class="table-wrap" role="region" aria-label={t.matrix.tableCaption} tabindex="0">
+      <table class="matrix" data-testid="matrix">
+        <caption class="visually-hidden">{t.matrix.tableCaption}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{t.fields.service}</th>
+            {cat.providers.map((p) => <th scope="col" class="provider-col"><a href={routes.provider(p.slug)}>{p.name}</a></th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {cat.categories.map((c) => (
+            <>
+              <tr class={`cat-row ${CATEGORY_CLASS[c.key]}`}>
+                <th scope="colgroup" colspan={cat.providers.length + 1}>{c.name}</th>
+              </tr>
+              {cat.services.filter((s) => s.categoryKey === c.key).map((s) => (
+                <tr>
+                  <th scope="row"><CodeBadge code={s.code} categoryKey={s.categoryKey} /> <a href={routes.service(s.code)}>{s.name}</a></th>
+                  {cat.providers.map((p) =>
+                    delivers.has(`${s.code}|${p.id}`) ? (
+                      <td><span class="mark" aria-hidden="true"></span><span class="visually-hidden">{p.name} {t.matrix.delivers} {s.code}</span></td>
+                    ) : (
+                      <td><span class="visually-hidden">{t.matrix.doesNotDeliver}</span></td>
+                    ),
+                  )}
+                </tr>
+              ))}
+            </>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="matrix-narrow">
+    <h2 class="visually-hidden">{t.matrix.perService}</h2>
+    {cat.categories.map((c) => (
+      <details class={CATEGORY_CLASS[c.key]}>
+        <summary>{c.name}</summary>
+        <ul>
+          {cat.services.filter((s) => s.categoryKey === c.key).map((s) => {
+            const ps = providersFor(s.code);
+            return (
+              <li>
+                <CodeBadge code={s.code} categoryKey={s.categoryKey} /> <a href={routes.service(s.code)}>{s.name}</a>
+                <span>{ps.length ? ps.map((p, i) => <>{i > 0 && ', '}<a href={routes.provider(p.slug)}>{p.name}</a></>) : <span class="muted">{t.matrix.nobody}</span>}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </details>
+    ))}
+  </div>
+</Base>

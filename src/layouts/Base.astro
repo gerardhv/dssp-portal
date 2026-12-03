@@ -1,0 +1,96 @@
+---
+import '@fontsource/rubik/400.css';
+import '@fontsource/rubik/500.css';
+import '@fontsource/rubik/600.css';
+import '../styles/global.css';
+import Disclaimer from '../components/Disclaimer.astro';
+import { t } from '../i18n';
+import { routes, LICENSE } from '../lib/routes';
+
+interface Props {
+  title: string;
+  description?: string;
+  /** Toon de verplichte toelichting (neutraliteitseis 7) op pagina's met aanbod. */
+  offering?: boolean;
+}
+const { title, description, offering = false } = Astro.props;
+const path = Astro.url.pathname;
+const nav = [
+  { href: routes.services, label: t.nav.services },
+  { href: routes.providers, label: t.nav.providers },
+  { href: routes.matrix, label: t.nav.matrix },
+  { href: routes.page('voor-initiatieven'), label: t.nav.initiatives },
+  { href: routes.page('voor-aanbieders'), label: t.nav.forProviders },
+  { href: routes.developers, label: t.nav.developers },
+];
+const current = (href: string) => (path === href || path.startsWith(`${href}/`) ? 'page' : undefined);
+const q = Astro.url.searchParams.get('q') ?? '';
+const fullTitle = title === t.site.name ? title : `${title} | ${t.site.name}`;
+---
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    {description && <meta name="description" content={description} />}
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <a class="skip-link" href="#inhoud">{t.site.skip}</a>
+    <header class="site-header">
+      <div class="container">
+        <div class="site-header__top">
+          <a class="brand" href={routes.home}>
+            <span class="brand__name">{t.site.name}</span>
+            <span class="brand__tagline">{t.site.tagline}</span>
+          </a>
+          <form class="search-form" role="search" action={routes.search} method="get">
+            <label class="visually-hidden" for="site-q">{t.nav.searchLabel}</label>
+            <input id="site-q" type="search" name="q" value={q} placeholder={t.search.placeholder} />
+            <button type="submit">{t.nav.searchButton}</button>
+          </form>
+        </div>
+        <nav class="main-nav" aria-label={t.site.menu}>
+          <ul>
+            {nav.map((n) => <li><a href={n.href} aria-current={current(n.href)}>{n.label}</a></li>)}
+          </ul>
+        </nav>
+      </div>
+    </header>
+    <main id="inhoud" tabindex="-1">
+      <div class="container">
+        <slot />
+        {offering && <Disclaimer />}
+      </div>
+    </main>
+    <footer class="site-footer">
+      <div class="container">
+        <div class="site-footer__grid">
+          <div>
+            <a class="site-footer__logo" href="https://coe-dsc.nl">
+              <img src="/brand/logo-coe-dsc-white.svg" alt={t.footer.logoAlt} width="115" height="48" />
+            </a>
+            <p>{t.footer.facilitated}</p>
+          </div>
+          <div>
+            <ul>
+              <li><a href={routes.page('over')}>{t.footer.about}</a></li>
+              <li><a href={routes.page('services-model')}>{t.footer.model}</a></li>
+              <li><a href={routes.page('mou')}>{t.footer.mou}</a></li>
+              <li><a href={routes.developers}>{t.footer.developers}</a></li>
+              <li><a href={routes.page('privacy')}>{t.footer.privacy}</a></li>
+            </ul>
+          </div>
+          <div>
+            <p>{t.footer.contact}: <a href="mailto:info@coe-dsc.nl">info@coe-dsc.nl</a></p>
+          </div>
+        </div>
+        <p class="site-footer__line small">
+          {t.footer.license} <a href={LICENSE.url}>{LICENSE.name}</a>.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,71 @@
+---
+import Base from '../../layouts/Base.astro';
+import ProviderLogo from '../../components/ProviderLogo.astro';
+import ProviderMeta from '../../components/ProviderMeta.astro';
+import CodeBadge from '../../components/CodeBadge.astro';
+import PillList from '../../components/PillList.astro';
+import { t, roleLabel, formatDate, isoDate } from '../../i18n';
+import { routes, CATEGORY_CLASS, safeHref, contactHref } from '../../lib/routes';
+import { getDb } from '../../server/db/client';
+import { loadPublicCatalogue } from '../../server/catalogue';
+
+const cat = await loadPublicCatalogue(await getDb());
+const p = cat.providerBySlug.get(Astro.params.slug ?? '');
+if (!p) return Astro.rewrite('/404');
+
+const caps = cat.capabilitiesByProvider.get(p.id) ?? [];
+const servicePosition = new Map(cat.services.map((s, i) => [s.code, i]));
+const sorted = [...caps].sort((a, b) => servicePosition.get(a.serviceCode)! - servicePosition.get(b.serviceCode)! || a.position - b.position);
+const groups = cat.categories
+  .map((c) => ({ category: c, caps: sorted.filter((x) => cat.serviceByCode.get(x.serviceCode)!.categoryKey === c.key) }))
+  .filter((g) => g.caps.length > 0);
+const website = safeHref(p.website);
+const contact = contactHref(p.contact);
+---
+<Base title={p.name} description={p.description ?? undefined} offering>
+  <p class="breadcrumb"><a href={routes.providers}>{t.provider.back}</a></p>
+  <div class="profile-head">
+    <ProviderLogo provider={p} />
+    <div class="profile-head__text">
+      <h1>{p.name}</h1>
+      {p.description && <p class="lead">{p.description}</p>}
+      <dl class="facts">
+        <dt>{t.fields.roles}</dt><dd>{p.roles.map(roleLabel).join(', ')}</dd>
+        <dt>{t.fields.website}</dt><dd>{website ? <a href={website} rel="noopener">{p.website.replace(/^https:\/\//, '')}</a> : t.fields.none}</dd>
+        <dt>{t.fields.contact}</dt><dd>{contact ? <a href={contact} rel="noopener">{p.contact}</a> : t.fields.none}</dd>
+        <dt>{t.fields.registration}</dt><dd>{p.registrationLabel}</dd>
+        <dt>{t.fields.registeredAt}</dt><dd><time datetime={isoDate(p.registeredAt)}>{formatDate(p.registeredAt)}</time></dd>
+      </dl>
+      <ProviderMeta provider={p} />
+    </div>
+  </div>
+
+  <h2>{t.provider.offering}</h2>
+  {groups.length === 0 && <p>{t.provider.noOffering}</p>}
+  {groups.map((g) => (
+    <section class={CATEGORY_CLASS[g.category.key]} aria-labelledby={`g-${g.category.key}`}>
+      <h3 id={`g-${g.category.key}`} class="category-head">{g.category.name}</h3>
+      {g.caps.map((c) => {
+        const s = cat.serviceByCode.get(c.serviceCode)!;
+        const productUrl = safeHref(c.productUrl);
+        return (
+          <article class="capability" data-service={c.serviceCode}>
+            <h4>
+              <CodeBadge code={s.code} categoryKey={s.categoryKey} />
+              <a href={routes.service(s.code)}>{s.name}</a>
+              {c.productName && <span class="muted small">{t.fields.product}: {productUrl ? <a href={productUrl} rel="noopener">{c.productName}</a> : c.productName}</span>}
+            </h4>
+            <dl class="facts">
+              <dt>{t.fields.deliveryModel}</dt><dd><PillList values={c.deliveryModel} /></dd>
+              <dt>{t.fields.environmentSuitability}</dt><dd><PillList values={c.environmentSuitability} /></dd>
+              <dt>{t.fields.supportedStandards}</dt><dd><PillList values={c.standards} /></dd>
+              <dt>{t.fields.maturity}</dt><dd>{c.maturity}</dd>
+              <dt>{t.fields.serviceLevelIndication}</dt><dd>{c.serviceLevelIndication ?? t.fields.none}</dd>
+              <dt>{t.fields.description}</dt><dd>{c.description ?? t.fields.none}</dd>
+            </dl>
+          </article>
+        );
+      })}
+    </section>
+  ))}
+</Base>

@@ -1,0 +1,116 @@
+---
+import Base from '../../layouts/Base.astro';
+import CodeBadge from '../../components/CodeBadge.astro';
+import PillList from '../../components/PillList.astro';
+import { t } from '../../i18n';
+import { routes, CATEGORY_CLASS, safeHref } from '../../lib/routes';
+import { applyFilters, FILTER_PARAMS, hasActiveFilters, parseFilters } from '../../lib/filters';
+import { DELIVERY_MODELS, ENVIRONMENTS, MATURITY } from '../../domain/offering/enums';
+import { compareText } from '../../domain/neutrality/sort';
+import { getDb } from '../../server/db/client';
+import { loadPublicCatalogue } from '../../server/catalogue';
+
+const cat = await loadPublicCatalogue(await getDb());
+const service = cat.serviceByCode.get(Astro.params.code ?? '');
+if (!service) return Astro.rewrite('/404');
+
+const category = cat.categories.find((c) => c.key === service.categoryKey)!;
+const all = cat.capabilitiesByService.get(service.code) ?? [];
+const standardsHere = [...new Set(all.flatMap((c) => c.standards))].sort(compareText);
+const filters = parseFilters(Astro.url.searchParams, new Set(standardsHere));
+const rows = applyFilters(all, filters, cat.providerById);
+const checked = (list: string[], v: string) => list.includes(v);
+const facets = [
+  { name: FILTER_PARAMS.delivery, legend: t.fields.deliveryModel, values: [...DELIVERY_MODELS], selected: filters.delivery },
+  { name: FILTER_PARAMS.environment, legend: t.fields.environmentSuitability, values: [...ENVIRONMENTS], selected: filters.environment },
+  { name: FILTER_PARAMS.maturity, legend: t.fields.maturity, values: [...MATURITY], selected: filters.maturity },
+  { name: FILTER_PARAMS.standard, legend: t.fields.supportedStandards, values: standardsHere, selected: filters.standard },
+].filter((f) => f.values.length > 0);
+---
+<Base title={`${service.code} ${service.name}`} description={service.definition} offering>
+  <p class="breadcrumb"><a href={routes.services}>{t.service.back}</a></p>
+  <div class={CATEGORY_CLASS[service.categoryKey]}>
+    <h1><CodeBadge code={service.code} categoryKey={service.categoryKey} link={false} /> {service.name}</h1>
+    <p class="definition">{service.definition}</p>
+    <dl class="facts">
+      <dt>{t.fields.category}</dt><dd>{category.name}</dd>
+      <dt>{t.fields.nature}</dt><dd>{service.nature}</dd>
+      <dt>{t.fields.dsscServiceType}</dt><dd>{service.dsscServiceType ?? t.fields.none}</dd>
+    </dl>
+  </div>
+
+  <h2 id="aanbieders">{t.service.comparison}</h2>
+  {all.length === 0 ? (
+    <p>{t.service.noProviders}</p>
+  ) : (
+    <>
+      <p>{t.service.comparisonIntro}</p>
+      <form class="filters" method="get" action={`${routes.service(service.code)}#aanbieders`}>
+        <h3 class="visually-hidden">{t.service.filters}</h3>
+        <div class="filters__grid">
+          {facets.map((f) => (
+            <fieldset>
+              <legend>{f.legend}</legend>
+              {f.values.map((v) => (
+                <label><input type="checkbox" name={f.name} value={v} checked={checked(f.selected, v)} /> {v}</label>
+              ))}
+            </fieldset>
+          ))}
+          <div>
+            <label for="sorteer">{t.service.sort}</label>
+            <select id="sorteer" name={FILTER_PARAMS.sort}>
+              <option value="aanbieder" selected={filters.sort === 'aanbieder'}>{t.service.sortProvider}</option>
+              <option value="maturity" selected={filters.sort === 'maturity'}>{t.service.sortMaturity}</option>
+              <option value="product" selected={filters.sort === 'product'}>{t.service.sortProduct}</option>
+            </select>
+          </div>
+        </div>
+        <p class="small muted">{t.service.filterHelp}</p>
+        <div class="filters__actions">
+          <button type="submit">{t.service.apply}</button>
+          {(hasActiveFilters(filters) || filters.sort !== 'aanbieder') && <a href={`${routes.service(service.code)}#aanbieders`}>{t.service.reset}</a>}
+          <span class="muted small" role="status">{t.service.results(rows.length, all.length)}</span>
+        </div>
+      </form>
+
+      {rows.length === 0 ? (
+        <p>{t.service.noResults}</p>
+      ) : (
+        <div class="table-wrap compare" role="region" aria-labelledby="aanbieders" tabindex="0">
+          <table class="compare">
+            <thead>
+              <tr>
+                <th scope="col">{t.fields.provider}</th>
+                <th scope="col">{t.fields.product}</th>
+                <th scope="col">{t.fields.deliveryModel}</th>
+                <th scope="col">{t.fields.environmentSuitability}</th>
+                <th scope="col">{t.fields.supportedStandards}</th>
+                <th scope="col">{t.fields.maturity}</th>
+                <th scope="col">{t.fields.serviceLevelIndication}</th>
+                <th scope="col">{t.fields.description}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((c) => {
+                const p = cat.providerById.get(c.providerId)!;
+                const productUrl = safeHref(c.productUrl);
+                return (
+                  <tr data-provider={p.slug}>
+                    <th scope="row" class="provider-cell"><a href={routes.provider(p.slug)}>{p.name}</a></th>
+                    <td data-label={t.fields.product}>{c.productName ? (productUrl ? <a href={productUrl} rel="noopener">{c.productName}</a> : c.productName) : t.fields.none}</td>
+                    <td data-label={t.fields.deliveryModel}><PillList values={c.deliveryModel} /></td>
+                    <td data-label={t.fields.environmentSuitability}><PillList values={c.environmentSuitability} /></td>
+                    <td data-label={t.fields.supportedStandards}><PillList values={c.standards} /></td>
+                    <td data-label={t.fields.maturity}>{c.maturity}</td>
+                    <td data-label={t.fields.serviceLevelIndication}>{c.serviceLevelIndication ?? t.fields.none}</td>
+                    <td data-label={t.fields.description}>{c.description ?? t.fields.none}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  )}
+</Base>

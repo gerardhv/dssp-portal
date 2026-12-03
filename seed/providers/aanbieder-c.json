@@ -1,0 +1,72 @@
+{
+  "$schema": "https://dssp.coe-dsc.nl/schema/offering/v1.json",
+  "schemaVersion": "1.0",
+  "updated": "2026-11-25",
+  "provider": {
+    "name": "Aanbieder C BV",
+    "registrationId": "0208:0000000003",
+    "website": "https://www.aanbieder-c.example",
+    "description": "Fictieve aanbieder voor demonstratie, gevestigd in België. Beheert de gemeenschappelijke diensten van data-deelinitiatieven: catalogus, register en onboarding.",
+    "roles": ["Operator"],
+    "contact": "https://www.aanbieder-c.example/contact"
+  },
+  "capabilities": [
+    {
+      "serviceCode": "F8",
+      "deliveryModel": ["Fully managed SaaS"],
+      "environmentSuitability": ["Production standard"],
+      "supportedStandards": ["DCAT", "DCAT-AP-NL"],
+      "maturity": "Proven in production",
+      "product": { "name": "C-Catalogus" }
+    },
+    {
+      "serviceCode": "F9",
+      "deliveryModel": ["Fully managed SaaS"],
+      "environmentSuitability": ["Production standard"],
+      "maturity": "Available"
+    },
+    {
+      "serviceCode": "F18",
+      "deliveryModel": ["Managed service", "Professional and implementation services"],
+      "environmentSuitability": ["Production standard"],
+      "maturity": "Proven in production",
+      "description": "Operationeel beheer van toetreding, wijzigingen en uittreding van deelnemers volgens het rulebook."
+    },
+    {
+      "serviceCode": "F20",
+      "deliveryModel": ["Fully managed SaaS"],
+      "environmentSuitability": ["Testbed", "Production standard"],
+      "supportedStandards": ["OpenAPI Specification (OAS)"],
+      "maturity": "Available"
+    },
+    {
+      "serviceCode": "F22",
+      "deliveryModel": ["Fully managed SaaS"],
+      "environmentSuitability": ["Production standard"],
+      "maturity": "In development"
+    },
+    {
+      "serviceCode": "P9",
+      "deliveryModel": ["Fully managed SaaS"],
+      "environmentSuitability": ["Production standard"],
+      "supportedStandards": ["DCAT", "ODRL"],
+      "maturity": "Available",
+      "product": { "name": "C-Catalogus" }
+    },
+    {
+      "serviceCode": "P10",
+      "deliveryModel": ["Fully managed SaaS"],
+      "environmentSuitability": ["Production standard"],
+      "supportedStandards": ["DCAT"],
+      "maturity": "Available",
+      "product": { "name": "C-Catalogus" }
+    },
+    {
+      "serviceCode": "V2",
+      "deliveryModel": ["Fully managed SaaS", "Professional and implementation services"],
+      "environmentSuitability": ["Production standard"],
+      "supportedStandards": ["DQV (Data Quality Vocabulary)"],
+      "maturity": "In development"
+    }
+  ]
+}

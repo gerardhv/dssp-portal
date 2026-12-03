@@ -1,0 +1,30 @@
+---
+import Base from '../layouts/Base.astro';
+import { t, fill } from '../i18n';
+import { routes } from '../lib/routes';
+import { getDb } from '../server/db/client';
+import { loadPublicCatalogue } from '../server/catalogue';
+
+const cat = await loadPublicCatalogue(await getDb());
+---
+<Base title={t.site.name} description={t.home.intro}>
+  <h1>{t.home.title}</h1>
+  <p class="lead">{t.home.intro}</p>
+  <p>{t.home.audience}</p>
+  <p class="muted small">{fill(t.home.stats, { providers: cat.providers.length, services: cat.services.length })}</p>
+
+  <div class="entries">
+    <section class="entry">
+      <h2><a href={routes.services}>{t.home.entryServices}</a></h2>
+      <p>{t.home.entryServicesText}</p>
+    </section>
+    <section class="entry">
+      <h2><a href={routes.providers}>{t.home.entryProviders}</a></h2>
+      <p>{t.home.entryProvidersText}</p>
+    </section>
+    <section class="entry">
+      <h2><a href={routes.page('voor-initiatieven')}>{t.home.entryHelp}</a></h2>
+      <p>{t.home.entryHelpText}</p>
+    </section>
+  </div>
+</Base>

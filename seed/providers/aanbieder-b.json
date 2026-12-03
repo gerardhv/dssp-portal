@@ -1,0 +1,68 @@
+{
+  "$schema": "https://dssp.coe-dsc.nl/schema/offering/v1.json",
+  "schemaVersion": "1.0",
+  "updated": "2026-11-12",
+  "provider": {
+    "name": "Aanbieder B B.V.",
+    "registrationId": "0106:00000002",
+    "website": "https://www.aanbieder-b.example",
+    "description": "Fictieve aanbieder voor demonstratie. Richt zich op identiteit, vertrouwen en verifieerbare credentials.",
+    "roles": ["Technology provider"],
+    "contact": "info@aanbieder-b.example"
+  },
+  "capabilities": [
+    {
+      "serviceCode": "F1",
+      "deliveryModel": ["Managed service"],
+      "environmentSuitability": ["Production standard"],
+      "supportedStandards": ["PKI X.509", "W3C DID (Decentralized Identifiers)", "eIDAS gekwalificeerde certificaten (eSeal)"],
+      "maturity": "Proven in production",
+      "serviceLevelIndication": "24/7 bewaking, herstel binnen 8 uur"
+    },
+    {
+      "serviceCode": "F2",
+      "deliveryModel": ["Managed service", "Fully managed SaaS"],
+      "environmentSuitability": ["Testbed", "Production standard"],
+      "supportedStandards": ["W3C Verifiable Credentials", "OpenID4VC (OID4VCI / OID4VP)"],
+      "maturity": "Available",
+      "product": { "name": "B-Issuer", "url": "https://www.aanbieder-b.example/issuer" }
+    },
+    {
+      "serviceCode": "F3",
+      "deliveryModel": ["Fully managed SaaS"],
+      "environmentSuitability": ["Testbed", "Production standard"],
+      "supportedStandards": ["W3C Verifiable Credentials", "JSON Schema"],
+      "maturity": "In development"
+    },
+    {
+      "serviceCode": "F7",
+      "deliveryModel": ["Managed service"],
+      "environmentSuitability": ["Production standard", "Production high volume"],
+      "supportedStandards": ["OAuth 2.0", "OpenID Connect (OIDC)", "eHerkenning"],
+      "maturity": "Proven in production"
+    },
+    {
+      "serviceCode": "P7",
+      "deliveryModel": ["Self-hosted software", "Fully managed SaaS"],
+      "environmentSuitability": ["Production standard"],
+      "supportedStandards": ["W3C Verifiable Credentials", "Decentralized Claims Protocol (DCP)"],
+      "maturity": "Available",
+      "product": { "name": "B-Wallet" }
+    },
+    {
+      "serviceCode": "P8",
+      "deliveryModel": ["Self-hosted software", "Fully managed SaaS"],
+      "environmentSuitability": ["Production standard"],
+      "supportedStandards": ["W3C Verifiable Credentials", "OpenID4VC (OID4VCI / OID4VP)"],
+      "maturity": "Available",
+      "product": { "name": "B-Verifier" }
+    },
+    {
+      "serviceCode": "P18",
+      "deliveryModel": ["Self-hosted software"],
+      "environmentSuitability": ["Production standard"],
+      "supportedStandards": ["iSHARE", "OAuth 2.0", "JWT (JSON Web Token)"],
+      "maturity": "Proven in production"
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+---
+import Base from '../../layouts/Base.astro';
+import ProviderLogo from '../../components/ProviderLogo.astro';
+import ProviderMeta from '../../components/ProviderMeta.astro';
+import CodeBadge from '../../components/CodeBadge.astro';
+import { t, roleLabel } from '../../i18n';
+import { routes } from '../../lib/routes';
+import { getDb } from '../../server/db/client';
+import { loadPublicCatalogue } from '../../server/catalogue';
+
+const cat = await loadPublicCatalogue(await getDb());
+const servicePosition = new Map(cat.services.map((s, i) => [s.code, i]));
+const codesFor = (id: string) =>
+  [...new Set((cat.capabilitiesByProvider.get(id) ?? []).map((c) => c.serviceCode))].sort((a, b) => servicePosition.get(a)! - servicePosition.get(b)!);
+---
+<Base title={t.providers.title} description={t.providers.intro} offering>
+  <h1>{t.providers.title}</h1>
+  <p class="lead">{t.providers.intro}</p>
+  {cat.providers.length === 0 ? <p>{t.providers.none}</p> : (
+    <ul class="provider-list" data-testid="provider-list">
+      {cat.providers.map((p) => (
+        <li data-provider={p.slug}>
+          <article class="provider-card">
+            <div class="provider-card__head">
+              <ProviderLogo provider={p} />
+              <div>
+                <h2><a href={routes.provider(p.slug)}>{p.name}</a></h2>
+                <p class="small muted">{p.roles.map(roleLabel).join(' · ')}</p>
+              </div>
+            </div>
+            {p.description && <p>{p.description}</p>}
+            <div class="provider-card__codes">
+              <p class="provider-card__label">{t.providers.services}</p>
+              <ul class="pill-list">
+                {codesFor(p.id).map((code) => <li><CodeBadge code={code} categoryKey={cat.serviceByCode.get(code)!.categoryKey} /></li>)}
+              </ul>
+            </div>
+            <ProviderMeta provider={p} />
+          </article>
+        </li>
+      ))}
+    </ul>
+  )}
+</Base>

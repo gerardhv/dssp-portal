@@ -1,0 +1,41 @@
+---
+import { getEntry, render } from 'astro:content';
+import Base from '../layouts/Base.astro';
+import { t, formatDate, isoDate } from '../i18n';
+import { routes } from '../lib/routes';
+import { getDb } from '../server/db/client';
+import { loadPublicCatalogue } from '../server/catalogue';
+
+const slug = Astro.params.page ?? '';
+// "ontwikkelaars" heeft een eigen route met extra inhoud.
+const entry = slug === 'ontwikkelaars' ? undefined : await getEntry('pages', slug);
+if (!entry) return Astro.rewrite('/404');
+const { Content } = await render(entry);
+const participants = slug === 'mou' ? (await loadPublicCatalogue(await getDb())).providers : [];
+---
+<Base title={entry.data.title} description={entry.data.description} offering={entry.data.offering || slug === 'mou'}>
+  <article class="prose">
+    <h1>{entry.data.title}</h1>
+    <Content />
+    {slug === 'mou' && (
+      <section>
+        <h2>Deelnemers</h2>
+        <p>Op alfabet, met de datum van registratie en de versie van de intentieverklaring.</p>
+        <div class="table-wrap">
+          <table data-testid="participants">
+            <thead><tr><th scope="col">{t.fields.provider}</th><th scope="col">{t.fields.registeredAt}</th><th scope="col">MoU-versie</th></tr></thead>
+            <tbody>
+              {participants.map((p) => (
+                <tr>
+                  <th scope="row"><a href={routes.provider(p.slug)}>{p.name}</a></th>
+                  <td><time datetime={isoDate(p.registeredAt)}>{formatDate(p.registeredAt)}</time></td>
+                  <td>{p.mouVersion}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    )}
+  </article>
+</Base>

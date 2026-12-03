@@ -1,0 +1,14 @@
+---
+import type { ValidationIssue } from '../domain/offering/types';
+import { describePath } from '../lib/issues';
+interface Props { title: string; issues: ValidationIssue[]; kind: 'error' | 'warning' | 'info'; doc: unknown }
+const { title, issues, kind, doc } = Astro.props;
+---
+{issues.length > 0 && (
+  <section>
+    <h3>{title} ({issues.length})</h3>
+    <ul class={`issues issues--${kind}`}>
+      {issues.map((i) => <li><code>{describePath(i.path, doc)}</code>: {i.message}</li>)}
+    </ul>
+  </section>
+)}

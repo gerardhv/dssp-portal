@@ -1,0 +1,6 @@
+---
+import { t } from '../i18n';
+interface Props { values: string[] }
+const { values } = Astro.props;
+---
+{values.length ? <ul class="pill-list">{values.map((v) => <li class="pill">{v}</li>)}</ul> : <span class="muted">{t.fields.none}</span>}
