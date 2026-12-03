@@ -1,0 +1,156 @@
+---
+import Base from '../../layouts/Base.astro';
+import { t, fill, formatDateTime } from '../../i18n';
+import { getDb } from '../../server/db/client';
+import { eq } from 'drizzle-orm';
+import { providers } from '../../server/db/schema';
+import { notice, portalRoutes, publicOrigin, requireProviderUser } from '../../server/portal';
+import { fetchHistory, getSource, refreshSource, registerSource, SourceError, withdrawSource, type RefreshOutcome } from '../../server/services/sources';
+
+const user = requireProviderUser(Astro);
+if (user instanceof Response) return user;
+const db = await getDb();
+const providerId = user.provider.id;
+const origin = publicOrigin(Astro.request);
+const ts = t.portal.source;
+
+let outcome: RefreshOutcome | undefined;
+let error: string | undefined;
+let declarationMissing = false;
+let urlValue = '';
+
+if (Astro.request.method === 'POST' && user.provider.status === 'active') {
+  const form = await Astro.request.formData();
+  const action = String(form.get('_action') ?? '');
+  try {
+    if (action === 'refresh') outcome = await refreshSource(db, providerId, 'manual', { origin });
+    else if (action === 'withdraw') {
+      await withdrawSource(db, providerId, user.email);
+      return Astro.redirect(`${portalRoutes.offering}?melding=route_b`, 303);
+    } else if (action === 'register') {
+      urlValue = String(form.get('url') ?? '').trim().slice(0, 2000);
+      if (!form.get('declaration')) declarationMissing = true;
+      else outcome = await registerSource(db, providerId, urlValue, { actor: user.email, origin });
+    }
+  } catch (e) {
+    if (!(e instanceof SourceError)) throw e;
+    error = e.message;
+  }
+}
+
+const [p] = await db.select().from(providers).where(eq(providers.id, providerId));
+const src = await getSource(db, providerId);
+const history = src || p!.route === 'file' ? await fetchHistory(db, providerId) : [];
+const active = p!.route === 'file';
+const lastIssues = (outcome?.issues ?? (src?.lastErrors as RefreshOutcome['issues'] | null) ?? []);
+const errors = lastIssues.filter((i) => i.severity === 'error');
+const warnings = lastIssues.filter((i) => i.severity === 'warning');
+const message = notice(Astro.url);
+const confirmBack = Astro.url.searchParams.has('terug');
+---
+<Base title={ts.title} portal portalUser={user}>
+  <h1>{ts.title}</h1>
+  {message && <p class="notice" role="status">{message}</p>}
+  {p!.status !== 'active' && <p class="result-banner result-banner--error">{ts.ended}</p>}
+  <p class="lead">{ts.intro}</p>
+
+  <div role="status">
+    {error && <p class="result-banner result-banner--error">{error}</p>}
+    {outcome?.message === 'pending' && <p class="result-banner result-banner--warn">{ts.pending}</p>}
+    {outcome && outcome.message !== 'pending' && (
+      <p class:list={['result-banner', outcome.result === 'ok' || outcome.result === 'unchanged' ? 'result-banner--ok' : outcome.result === 'limited' || outcome.result === 'skipped' ? 'result-banner--warn' : 'result-banner--error']}>
+        {ts.results[outcome.result]}{outcome.message && outcome.result !== 'limited' ? `: ${outcome.message}` : ''}{outcome.result === 'limited' ? ` ${outcome.message}` : ''}
+      </p>
+    )}
+  </div>
+
+  {src && (
+    <section aria-labelledby="h-current">
+      <h2 id="h-current">{ts.current}</h2>
+      {!active && src.domainStatus !== 'rejected' && <p class="result-banner result-banner--warn">{ts.notActiveYet}</p>}
+      <dl class="facts">
+        <dt>{ts.url}</dt><dd><code>{src.url}</code></dd>
+        <dt>{ts.domain}</dt><dd>{ts.domainStatus[src.domainStatus]}</dd>
+        <dt>{ts.lastAttempt}</dt><dd>{formatDateTime(src.lastAttemptAt)}</dd>
+        <dt>{ts.lastSuccess}</dt><dd>{formatDateTime(src.lastSuccessAt)}</dd>
+        <dt>{ts.lastResult}</dt><dd>{src.lastResult ? ts.results[src.lastResult] : t.fields.none}</dd>
+        {src.failingSince && <><dt>{ts.failingSince}</dt><dd>{formatDateTime(src.failingSince)}</dd></>}
+      </dl>
+      {errors.length > 0 && (
+        <section><h3>{t.validator.errors} ({errors.length})</h3>
+          <ul class="issues issues--error">{errors.map((i) => <li>{i.path && i.path !== '/' && <><code>{i.path}</code>: </>}{i.message}</li>)}</ul>
+        </section>
+      )}
+      {warnings.length > 0 && (
+        <section><h3>{t.validator.warnings} ({warnings.length})</h3>
+          <ul class="issues issues--warning">{warnings.map((i) => <li>{i.path && i.path !== '/' && <><code>{i.path}</code>: </>}{i.message}</li>)}</ul>
+        </section>
+      )}
+      {p!.status === 'active' && (src.domainStatus === 'match' || src.domainStatus === 'approved') && (
+        <form method="post" action={portalRoutes.source}>
+          <input type="hidden" name="_action" value="refresh" />
+          <button type="submit" aria-describedby="refresh-help">{ts.refresh}</button> <span id="refresh-help" class="small muted">{ts.refreshHelp}</span>
+        </form>
+      )}
+    </section>
+  )}
+
+  {history.length > 0 && (
+    <section aria-labelledby="h-history">
+      <h2 id="h-history">{ts.history}</h2>
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="h-history">
+        <table>
+          <thead><tr><th scope="col">{ts.when}</th><th scope="col">{ts.trigger}</th><th scope="col">{ts.lastResult}</th><th scope="col">{ts.http}</th><th scope="col">{ts.size}</th></tr></thead>
+          <tbody>
+            {history.map((h) => (
+              <tr>
+                <th scope="row">{formatDateTime(h.at)}</th>
+                <td>{ts.triggers[h.trigger] ?? h.trigger}</td>
+                <td>{ts.results[h.result] ?? h.result}{h.errors && (h.errors as unknown[]).length > 0 && h.result !== 'ok' && h.result !== 'unchanged' && <span class="small muted"> ({(h.errors as { message: string }[])[0]!.message})</span>}</td>
+                <td>{h.httpStatus ?? t.fields.none}</td>
+                <td>{h.bytes != null ? `${Math.ceil(h.bytes / 1000)} kB` : t.fields.none}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )}
+
+  {p!.status === 'active' && (
+    <section aria-labelledby="h-register">
+      <h2 id="h-register">{src ? ts.changeTitle : ts.registerTitle}</h2>
+      <form method="post" action={portalRoutes.source} class="form-stack">
+        <input type="hidden" name="_action" value="register" />
+        <div class="field">
+          <label for="url">{ts.urlLabel}</label>
+          <input id="url" name="url" type="url" required value={urlValue || src?.url || ''} placeholder={`https://www.${p!.registeredDomain}/.well-known/data-space-offering.json`} aria-describedby="url-help" />
+          <span id="url-help" class="field-help">{fill(ts.urlHelp, { domain: p!.registeredDomain })}</span>
+        </div>
+        <div class:list={['field', { 'field--invalid': declarationMissing }]}>
+          <label>
+            <input type="checkbox" name="declaration" value="1" required aria-describedby={declarationMissing ? 'decl-error' : undefined} />
+            {' '}{fill(ts.declaration, { name: p!.name })}
+          </label>
+          {declarationMissing && <span id="decl-error" class="field-error">{ts.declarationRequired}</span>}
+        </div>
+        <button type="submit">{ts.register}</button>
+      </form>
+    </section>
+  )}
+
+  {p!.status === 'active' && (active || src) && (
+    <section aria-labelledby="h-back">
+      <h2 id="h-back">{active ? ts.backTitle : ts.withdrawTitle}</h2>
+      <p>{active ? ts.backIntro : ts.withdrawIntro}</p>
+      {active && !confirmBack ? (
+        <p><a class="button button--secondary" href={`${portalRoutes.source}?terug#h-back`}>{ts.backTitle}</a></p>
+      ) : (
+        <form method="post" action={portalRoutes.source}>
+          <input type="hidden" name="_action" value="withdraw" />
+          <button type="submit" class={active ? 'button--danger' : 'button--secondary'}>{active ? ts.backConfirm : ts.withdrawConfirm}</button>
+        </form>
+      )}
+    </section>
+  )}
+</Base>

@@ -1,0 +1,85 @@
+---
+import Base from '../../../layouts/Base.astro';
+import { t, fill, formatDateTime } from '../../../i18n';
+import { getDb } from '../../../server/db/client';
+import { notice, portalRoutes, publicOrigin, requireAdmin } from '../../../server/portal';
+import { decideDomain, FAILING_DAYS, listFailingSources, listPendingDomains, SourceError } from '../../../server/services/sources';
+
+const user = requireAdmin(Astro);
+if (user instanceof Response) return user;
+const db = await getDb();
+const ta = t.portal.admin;
+
+let error: string | undefined;
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const providerId = String(form.get('provider') ?? '');
+  const approve = form.get('_action') === 'approve';
+  try {
+    await decideDomain(db, providerId, approve, { actor: user.email, origin: publicOrigin(Astro.request) });
+    return Astro.redirect(`${portalRoutes.adminSources}?melding=${approve ? 'goedgekeurd' : 'afgewezen'}`, 303);
+  } catch (e) {
+    if (!(e instanceof SourceError)) throw e;
+    error = e.message;
+  }
+}
+
+const pending = await listPendingDomains(db);
+const failing = await listFailingSources(db);
+const message = notice(Astro.url);
+---
+<Base title={ta.title} portal portalUser={user}>
+  <h1>{ta.title}</h1>
+  {message && <p class="notice" role="status">{message}</p>}
+  {error && <p class="result-banner result-banner--error" role="alert">{error}</p>}
+  <p class="lead">{ta.intro}</p>
+
+  <section aria-labelledby="h-pending">
+    <h2 id="h-pending">{ta.pendingTitle} ({pending.length})</h2>
+    {pending.length === 0 ? <p>{ta.pendingEmpty}</p> : (
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="h-pending">
+        <table>
+          <thead><tr><th scope="col">{ta.provider}</th><th scope="col">{ta.url}</th><th scope="col">{ta.registered}</th><th scope="col">{ta.declaredBy}</th><th scope="col"><span class="visually-hidden">Besluit</span></th></tr></thead>
+          <tbody>
+            {pending.map((r) => (
+              <tr>
+                <th scope="row">{r.name}</th>
+                <td><code>{r.url}</code></td>
+                <td>{r.registeredDomain}</td>
+                <td>{r.declaredBy}<br /><span class="small muted">{formatDateTime(r.declaredAt)}</span></td>
+                <td>
+                  <form method="post" action={portalRoutes.adminSources} class="inline-actions">
+                    <input type="hidden" name="provider" value={r.providerId} />
+                    <button type="submit" name="_action" value="approve" aria-label={`${ta.approve}: ${r.name}`}>{ta.approve}</button>
+                    <button type="submit" name="_action" value="reject" class="button--secondary" aria-label={`${ta.reject}: ${r.name}`}>{ta.reject}</button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+
+  <section aria-labelledby="h-failing">
+    <h2 id="h-failing">{fill(ta.failingTitle, { days: FAILING_DAYS })} ({failing.length})</h2>
+    {failing.length === 0 ? <p>{ta.failingEmpty}</p> : (
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="h-failing">
+        <table>
+          <thead><tr><th scope="col">{ta.provider}</th><th scope="col">{ta.url}</th><th scope="col">{ta.since}</th><th scope="col">{ta.lastError}</th></tr></thead>
+          <tbody>
+            {failing.map((r) => (
+              <tr>
+                <th scope="row">{r.name}</th>
+                <td><code>{r.url}</code></td>
+                <td>{formatDateTime(r.failingSince)}</td>
+                <td>{((r.lastErrors as { message: string; severity: string }[] | null) ?? []).find((i) => i.severity === 'error')?.message ?? (r.lastResult ? t.portal.source.results[r.lastResult] : t.fields.none)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+</Base>

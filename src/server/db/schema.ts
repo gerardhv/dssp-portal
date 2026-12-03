@@ -256,3 +256,58 @@ export const rateLimits = pgTable('rate_limit', {
   count: integer('count').notNull(),
   resetAt: timestamp('reset_at', { withTimezone: true }).notNull(),
 });
+
+// ---------------------------------------------------------------------------
+// Route A: eigen bestand op het domein van de aanbieder (M3)
+// ---------------------------------------------------------------------------
+
+/** Eén bron per aanbieder. Pas na een eerste geldige ophaalactie gaat de aanbieder over op route A. */
+export const sources = pgTable('source', {
+  providerId: uuid('provider_id')
+    .primaryKey()
+    .references(() => providers.id),
+  url: text('url').notNull(),
+  /** 'match' | 'pending_approval' | 'approved' | 'rejected' */
+  domainStatus: text('domain_status').notNull(),
+  domainDecidedBy: text('domain_decided_by'),
+  domainDecidedAt: timestamp('domain_decided_at', { withTimezone: true }),
+  /** Eenmalige verklaring bij registratie (aanname 2): daarna wordt elke geldige versie automatisch gepubliceerd. */
+  declaredBy: text('declared_by').notNull(),
+  declaredAt: timestamp('declared_at', { withTimezone: true }).notNull(),
+  etag: text('etag'),
+  lastModified: text('last_modified'),
+  lastAttemptAt: timestamp('last_attempt_at', { withTimezone: true }),
+  lastSuccessAt: timestamp('last_success_at', { withTimezone: true }),
+  /** 'ok' | 'unchanged' | 'invalid' | 'unreachable' */
+  lastResult: text('last_result'),
+  lastErrors: jsonb('last_errors'),
+  /** Begin van de huidige reeks mislukte pogingen; leeg als de laatste poging lukte. */
+  failingSince: timestamp('failing_since', { withTimezone: true }),
+  /** Kenmerk van de fout waarover al gemaild is (één e-mail per nieuwe fout). */
+  notifiedErrorKey: text('notified_error_key'),
+  /** Wanneer de beheerder is gewaarschuwd over 30 dagen zonder succes. */
+  adminNotifiedAt: timestamp('admin_notified_at', { withTimezone: true }),
+  /** Laatst verwerkte logo-URL, zodat het logo niet elke dag opnieuw wordt opgehaald. */
+  logoUrl: text('logo_url'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const fetchLog = pgTable(
+  'fetch_log',
+  {
+    id: serial('id').primaryKey(),
+    providerId: uuid('provider_id')
+      .notNull()
+      .references(() => providers.id),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+    /** 'daily' | 'manual' | 'register' */
+    trigger: text('trigger').notNull(),
+    url: text('url').notNull(),
+    httpStatus: integer('http_status'),
+    durationMs: integer('duration_ms').notNull(),
+    bytes: integer('bytes'),
+    result: text('result').notNull(),
+    errors: jsonb('errors'),
+  },
+  (t) => [index('fetch_log_provider_idx').on(t.providerId, t.at)],
+);

@@ -17,7 +17,7 @@ const database = await openDatabase();
 async function tick() {
   try {
     const r = await runDailyTasks(database.db, { origin });
-    console.log(`[worker] ${new Date().toISOString()} herinneringen: ${r.reminders.reminded.length}, gemarkeerd: ${r.reminders.marked.length}`);
+    console.log(`[worker] ${new Date().toISOString()} bronnen: ${Object.keys(r.sources.results).length} opgehaald (${Object.values(r.sources.results).filter((x) => x === 'ok' || x === 'unchanged').length} gelukt), ${r.sources.failing} al 30 dagen mislukt; herinneringen: ${r.reminders.reminded.length}, gemarkeerd: ${r.reminders.marked.length}`);
   } catch (e) {
     console.error('[worker] fout:', e);
   }

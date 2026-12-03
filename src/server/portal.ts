@@ -38,6 +38,8 @@ export const portalRoutes = {
   download: (which: 'gepubliceerd' | 'concept') => `${PORTAL_PATH}/bestand/${which}.json`,
   colleagues: `${PORTAL_PATH}/collegas`,
   validator: `${PORTAL_PATH}/validator`,
+  source: `${PORTAL_PATH}/bron`,
+  adminSources: `${PORTAL_PATH}/beheer/bronnen`,
 };
 
 /** Paden onder /portaal die zonder sessie bereikbaar zijn. */
@@ -56,6 +58,13 @@ export function requireProviderUser(Astro: Pick<AstroGlobal, 'locals' | 'redirec
   return user as ProviderUser;
 }
 
+export function requireAdmin(Astro: Pick<AstroGlobal, 'locals' | 'redirect'>): SessionUser | Response {
+  const user = Astro.locals.user;
+  if (!user) return Astro.redirect(portalRoutes.login, 303);
+  if (user.role !== 'admin') return new Response('Niet gevonden', { status: 404 });
+  return user;
+}
+
 export function requireUser(Astro: Pick<AstroGlobal, 'locals' | 'redirect'>): SessionUser | Response {
   return Astro.locals.user ?? Astro.redirect(portalRoutes.login, 303);
 }
@@ -71,6 +80,9 @@ export const NOTICES: Record<string, string> = {
   uitgenodigd: 'De uitnodiging is verstuurd.',
   ingetrokken: 'De toegang is ingetrokken.',
   uitgelogd: 'Je bent uitgelogd.',
+  route_b: 'Je gebruikt nu weer de portal (route B). Je laatst gepubliceerde versie staat klaar als concept.',
+  goedgekeurd: 'De URL is goedgekeurd en direct opgehaald.',
+  afgewezen: 'De URL is afgewezen. De aanbieder krijgt bericht.',
 };
 
 export function notice(url: URL): string | undefined {

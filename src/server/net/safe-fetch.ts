@@ -1,7 +1,7 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
 import type { LookupAddress } from 'node:dns';
 import ipaddr from 'ipaddr.js';
-import { Agent, request } from 'undici';
+import { Agent, request, type Dispatcher } from 'undici';
 
 /**
  * De enige manier waarop de portal iets van internet ophaalt (URL-test nu, route A en logo's later).
@@ -27,7 +27,17 @@ export type SafeFetchErrorCode =
   | 'network';
 
 export type SafeFetchResult =
-  | { ok: true; status: number; url: string; contentType: string; body: Uint8Array }
+  | {
+      ok: true;
+      status: number;
+      url: string;
+      contentType: string;
+      body: Uint8Array;
+      /** 304: niets gewijzigd sinds de vorige keer (If-None-Match / If-Modified-Since). */
+      notModified: boolean;
+      etag: string | null;
+      lastModified: string | null;
+    }
   | { ok: false; code: SafeFetchErrorCode; message: string; status?: number };
 
 export type LookupAll = (hostname: string) => Promise<LookupAddress[]>;
@@ -38,9 +48,14 @@ export interface SafeFetchOptions {
   lookupAll?: LookupAll;
   maxBytes?: number;
   timeoutMs?: number;
+  /** Voorwaardelijk ophalen: alleen deze twee headers worden doorgegeven. */
+  ifNoneMatch?: string | null;
+  ifModifiedSince?: string | null;
+  /** Alleen voor tests (undici MockAgent): vervangt de verbinding, niet de URL-controles. */
+  dispatcher?: Dispatcher;
 }
 
-class SafeFetchError extends Error {
+export class SafeFetchError extends Error {
   constructor(public code: SafeFetchErrorCode, message: string, public status?: number) {
     super(message);
   }
@@ -121,20 +136,31 @@ function contentTypeOk(ct: string, accept: SafeFetchOptions['accept']): boolean 
 export async function safeFetch(rawUrl: string, opts: SafeFetchOptions): Promise<SafeFetchResult> {
   const maxBytes = opts.maxBytes ?? SAFE_FETCH_LIMITS.maxBytes;
   const timeoutMs = opts.timeoutMs ?? SAFE_FETCH_LIMITS.timeoutMs;
-  const agent = makeAgent(opts.lookupAll ?? defaultLookupAll, timeoutMs);
+  const agent = opts.dispatcher ? null : makeAgent(opts.lookupAll ?? defaultLookupAll, timeoutMs);
+  const dispatcher = opts.dispatcher ?? agent!;
   const signal = AbortSignal.timeout(timeoutMs);
   try {
     let url = checkUrl(rawUrl);
     for (let hop = 0; ; hop++) {
       const res = await request(url, {
         method: 'GET',
-        dispatcher: agent,
+        dispatcher,
         signal,
         headers: {
           'user-agent': USER_AGENT,
           accept: opts.accept === 'json' ? 'application/json' : 'image/*',
+          ...(opts.ifNoneMatch ? { 'if-none-match': opts.ifNoneMatch } : {}),
+          ...(opts.ifModifiedSince ? { 'if-modified-since': opts.ifModifiedSince } : {}),
         },
       });
+      const header = (name: string) => {
+        const v = res.headers[name];
+        return v === undefined ? null : String(Array.isArray(v) ? v[0] : v);
+      };
+      if (res.statusCode === 304 && (opts.ifNoneMatch || opts.ifModifiedSince)) {
+        await res.body.dump();
+        return { ok: true, status: 304, url: url.toString(), contentType: '', body: new Uint8Array(), notModified: true, etag: header('etag') ?? opts.ifNoneMatch ?? null, lastModified: header('last-modified') ?? opts.ifModifiedSince ?? null };
+      }
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         await res.body.dump();
         if (hop >= SAFE_FETCH_LIMITS.maxRedirects) throw new SafeFetchError('too-many-redirects', `Meer dan ${SAFE_FETCH_LIMITS.maxRedirects} doorverwijzingen.`);
@@ -166,7 +192,7 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions): Promise
         }
         chunks.push(chunk);
       }
-      return { ok: true, status: res.statusCode, url: url.toString(), contentType: ct, body: Buffer.concat(chunks) };
+      return { ok: true, status: res.statusCode, url: url.toString(), contentType: ct, body: new Uint8Array(Buffer.concat(chunks)), notModified: false, etag: header('etag'), lastModified: header('last-modified') };
     }
   } catch (err) {
     if (err instanceof SafeFetchError) return { ok: false, code: err.code, message: err.message, ...(err.status ? { status: err.status } : {}) };
@@ -178,6 +204,6 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions): Promise
     }
     return { ok: false, code: 'network', message: `De verbinding mislukte (${(err as Error).message}).` };
   } finally {
-    await agent.close().catch(() => {});
+    await agent?.close().catch(() => {});
   }
 }

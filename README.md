@@ -5,7 +5,8 @@ Webportal waarin aanbieders van technologie voor data delen hun diensten zichtba
 - Openbaar deel: services model, dienstpagina's met vergelijkingstabel, aanbieders, matrix, zoeken, contentpagina's.
 - Open data: `/catalogue.json`, `/services.json`, `/schema/offering/v1.json` (CC BY 4.0, CORS open).
 - Aanbiedersdeel (`/portaal`): inloggen met een inloglink, profiel en aanbod bewerken (route B), voorbeeld, publiceren, eigen bestand downloaden of inlezen, collega's uitnodigen, validator met URL-test.
-- Route A (zelf publiceren) en het beheerdeel volgen in M3 en M4; zie [docs/plan/PLAN.md](docs/plan/PLAN.md).
+- Route A (`/portaal/bron`): de aanbieder registreert de URL van een eigen bestand; de catalogus haalt het dagelijks op (of direct met "Nu verversen") en publiceert elke geldige versie. Een ongeldige of onbereikbare versie laat de vorige staan.
+- Beheer (`/portaal/beheer/bronnen`): afwijkende domeinen goedkeuren, bronnen volgen die al 30 dagen niet lukken. Het volledige beheerdeel volgt in M4; zie [docs/plan/PLAN.md](docs/plan/PLAN.md).
 
 ## Stand van zaken
 
@@ -13,7 +14,7 @@ Webportal waarin aanbieders van technologie voor data delen hun diensten zichtba
 |---|---|---|
 | M1 | Openbare catalogus, schema, voorbeeldbestand, open endpoints, validator (plakken) | gereed |
 | M2 | Aanbiedersdeel, route B, magic-link-login, validator met URL-test | gereed |
-| M3 | Route A: registreren, ophalen, valideren, statusmeldingen | gepland |
+| M3 | Route A: registreren, ophalen, valideren, statusmeldingen | gereed |
 | M4 | Beheerdeel, toegankelijkheidscontrole, uitroldocumentatie | gepland |
 
 ## Techniek
@@ -72,7 +73,9 @@ npm test
 - `tests/unit`: schemavalidatie (geldige en ongeldige bestanden), semantische controles, prijsdetectie, sortering, modelimport.
 - `tests/integration`: rendert de echte pagina's en endpoints tegen een gevulde database in het geheugen. Toont aan dat een beëindigde of verborgen deelnemer uit alle uitvoer verdwijnt, dat lijsten op alfabet staan, dat de toelichting op elke aanbodpagina staat, en dat een vervallen dienst claims niet stil laat verdwijnen.
 - `tests/integration/portal.test.ts`: inloggen (eenmalige link, verloop, rate limit, ingetrokken gebruiker), autorisatie tussen aanbieders (een aanbieder ziet en wijzigt alleen het eigen aanbod, ook als een formulier een ander id meestuurt), de publicatieflow (concept → voorbeeld → publiceren met verklaring), gelijktijdig bewerken, inlezen, en de halfjaarlijkse herinnering.
-- `tests/unit/safe-fetch.test.ts`: geblokkeerde adresbereiken (IPv4/IPv6, mapped, NAT64, 6to4, Teredo), URL-regels en DNS-rebinding.
+- `tests/unit/safe-fetch.test.ts`: geblokkeerde adresbereiken (IPv4/IPv6, mapped, NAT64, 6to4, Teredo), URL-regels en DNS-rebinding, en met een nagebootste server (undici `MockAgent`): doorverwijzingen naar privé-IP's, http of een andere poort, meer dan drie doorverwijzingen, Content-Type, te groot (via Content-Length en tijdens het lezen), time-out en 304.
+- `tests/unit/domains.test.ts`: domeincontrole volgens de Public Suffix List (subdomeinen toegestaan, look-alikes en github.io-buren niet) en begrensde JSON-nesting.
+- `tests/integration/sources.test.ts`: route A van begin tot eind: registreren en direct publiceren, een afwijkend `registrationId`, ongeldige of onbereikbare bestanden (de vorige versie blijft staan), één e-mail per nieuwe fout, verversen hooguit één keer per minuut, goedkeuren of afwijzen van een ander domein, terug naar route B, de markering na 30 dagen met één beheerdersmelding, en de pagina's Bron en Beheer.
 - `tests/smoke`: tegen een draaiende productieserver (404's, CSP, geen cookies, CSRF-controle, ETag, portaal). Met `SMOKE_LOGIN_LINK` ook de volledige inlogflow en de cookie-instellingen:
 
 ```powershell
@@ -96,7 +99,7 @@ docker compose up -d --build
 | `app` | De portal. Draait migraties bij elke start en leest bij een lege database het services model in. Read-only container, niet als root. |
 | `db` | PostgreSQL 16, alleen bereikbaar op het interne netwerk. |
 | `proxy` | Caddy: haalt automatisch een TLS-certificaat op (Let's Encrypt) en stuurt door naar de app. Schrijft bewust geen access log. |
-| `worker` | Dagelijkse taken: halfjaarlijkse herinnering aan route-B-aanbieders, markering "niet recent bevestigd" na 30 dagen zonder reactie, opruimen van verlopen sessies en links. In M3 komt hier het ophalen van route A bij. |
+| `worker` | Dagelijkse taken: route-A-bestanden ophalen en publiceren (markering "niet recent bevestigd" en één melding aan de beheerder na 30 dagen zonder succes), halfjaarlijkse herinnering aan route-B-aanbieders (markering na 30 dagen zonder reactie), opruimen van verlopen sessies, links en ophaalhistorie ouder dan 180 dagen. Heeft het `egress`-netwerk nodig om bestanden op te halen. |
 | `backup` | Dagelijkse `pg_dump` naar `./backups`, bewaartermijn `BACKUP_KEEP_DAYS` (standaard 30). Kopieer deze map zelf naar een externe locatie. |
 
 **E-mail:** vul `SMTP_URL` en `MAIL_FROM` in `.env` in. Zonder werkende SMTP worden inloglinks alleen in de log van de app geschreven. Laat voor `noreply@coe-dsc.nl` de SMTP-server opnemen in het SPF-record van coe-dsc.nl en zet DKIM aan (details in M4).
@@ -116,7 +119,7 @@ docker compose exec app npx tsx scripts/login-link.ts --email naam@organisatie.n
 
 Een nieuwe deelnemer staat direct in de openbare lijst (met "nog geen diensten") en vult daarna zelf profiel en aanbod in.
 
-**Demo-omgeving:** zet `SEED_DEMO=true` in `.env` om de fictieve aanbieders A, B en C te laden. In productie: `false`.
+**Demo-omgeving:** zet `SEED_DEMO=true` in `.env` om de fictieve aanbieders A, B en C te laden. In productie: `false`. Aanbieder A staat op route A met een `.example`-URL die niet bestaat: de dagelijkse ronde meldt dat (één e-mail) en na 30 dagen krijgt A de markering "Niet recent bevestigd". Dat is bedoeld gedrag.
 
 **Bijwerken:**
 

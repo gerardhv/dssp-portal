@@ -26,12 +26,13 @@ const portalNav = portalUser?.provider
       { href: portalRoutes.offering, label: t.portal.nav.offering },
       { href: portalRoutes.preview, label: t.portal.nav.preview },
       { href: portalRoutes.publish, label: t.portal.nav.publish },
+      { href: portalRoutes.source, label: t.portal.nav.source },
       { href: portalRoutes.file, label: t.portal.nav.file },
       { href: portalRoutes.colleagues, label: t.portal.nav.colleagues },
       { href: portalRoutes.validator, label: t.portal.nav.validator },
     ]
   : portalUser
-    ? [{ href: portalRoutes.home, label: t.portal.nav.home }]
+    ? [{ href: portalRoutes.home, label: t.portal.nav.home }, ...(portalUser.role === 'admin' ? [{ href: portalRoutes.adminSources, label: t.portal.nav.admin }] : [])]
     : [];
 const currentPortal = (href: string) =>
   path === href || (href !== portalRoutes.home && path.startsWith(`${href}/`)) ? 'page' : undefined;

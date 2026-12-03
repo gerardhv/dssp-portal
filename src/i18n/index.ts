@@ -12,6 +12,12 @@ export function formatDate(d: Date | string | null | undefined): string {
   return dateFmt.format(date);
 }
 
+const dateTimeFmt = new Intl.DateTimeFormat('nl-NL', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' });
+
+export function formatDateTime(d: Date | null | undefined): string {
+  return d ? dateTimeFmt.format(d) : t.fields.none;
+}
+
 export function isoDate(d: Date | string | null | undefined): string | undefined {
   if (!d) return undefined;
   return (typeof d === 'string' ? d : d.toISOString()).slice(0, 10);

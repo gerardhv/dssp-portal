@@ -328,3 +328,6 @@ input[type='file'] { max-width: 100%; }
 .form-stack fieldset details { border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 0.5rem; }
 .form-stack fieldset details > summary { cursor: pointer; padding: 0.45rem 0.75rem; font-weight: 500; color: var(--navy); }
 .check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0 1rem; padding: 0.25rem 0.75rem 0.5rem; }
+
+/* Beheer: twee knoppen naast elkaar in een tabelcel */
+.inline-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0; }

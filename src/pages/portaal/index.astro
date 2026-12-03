@@ -10,6 +10,8 @@ import { providers } from '../../server/db/schema';
 import { notice, portalRoutes, requireUser } from '../../server/portal';
 import { confirmPublished, draftHasChanges, DraftNotAllowedError, latestVersion, loadDraft, validateDraftDocument } from '../../server/services/draft';
 import { reminderPending } from '../../server/services/reminders';
+import { FAILING_DAYS, listFailingSources, listPendingDomains } from '../../server/services/sources';
+import { fill } from '../../i18n';
 import type { OfferingDocument } from '../../domain/offering/types';
 
 const user = requireUser(Astro);
@@ -46,6 +48,7 @@ async function load(providerId: string) {
 }
 if (user.provider) info = await load(user.provider.id);
 const message = notice(Astro.url);
+const adminCounts = user.role === 'admin' ? { pending: (await listPendingDomains(db)).length, failing: (await listFailingSources(db)).length } : null;
 ---
 <Base title={t.portal.dashboard.title} portal portalUser={user}>
   <h1>{info ? info.p.name : t.portal.dashboard.adminTitle}</h1>
@@ -53,6 +56,13 @@ const message = notice(Astro.url);
   {error && <p class="result-banner result-banner--error" role="alert">{error}</p>}
 
   {!info && <p>{t.portal.dashboard.adminNote}</p>}
+  {adminCounts && (
+    <ul>
+      <li>{fill(t.portal.dashboard.adminPending, { n: adminCounts.pending })}</li>
+      <li>{fill(t.portal.dashboard.adminFailing, { n: adminCounts.failing, days: FAILING_DAYS })}</li>
+    </ul>
+  )}
+  {adminCounts && <p><a href={portalRoutes.adminSources}>{t.portal.dashboard.adminTo}</a></p>}
 
   {info && (
     <>
