@@ -12,6 +12,8 @@ import { confirmPublished, draftHasChanges, DraftNotAllowedError, latestVersion,
 import { reminderPending } from '../../server/services/reminders';
 import { FAILING_DAYS, listFailingSources, listPendingDomains } from '../../server/services/sources';
 import { fill } from '../../i18n';
+import { listParticipants } from '../../server/services/participants';
+import { candidateStandards } from '../../server/services/standards';
 import type { OfferingDocument } from '../../domain/offering/types';
 
 const user = requireUser(Astro);
@@ -48,7 +50,17 @@ async function load(providerId: string) {
 }
 if (user.provider) info = await load(user.provider.id);
 const message = notice(Astro.url);
-const adminCounts = user.role === 'admin' ? { pending: (await listPendingDomains(db)).length, failing: (await listFailingSources(db)).length } : null;
+const participants = user.role === 'admin' ? await listParticipants(db) : [];
+const adminCounts =
+  user.role === 'admin'
+    ? {
+        pending: (await listPendingDomains(db)).length,
+        failing: (await listFailingSources(db)).length,
+        active: participants.filter((p) => p.status === 'active').length,
+        hidden: participants.filter((p) => p.status === 'active' && p.hiddenReason).length,
+        candidates: (await candidateStandards(db)).length,
+      }
+    : null;
 ---
 <Base title={t.portal.dashboard.title} portal portalUser={user}>
   <h1>{info ? info.p.name : t.portal.dashboard.adminTitle}</h1>
@@ -57,12 +69,26 @@ const adminCounts = user.role === 'admin' ? { pending: (await listPendingDomains
 
   {!info && <p>{t.portal.dashboard.adminNote}</p>}
   {adminCounts && (
-    <ul>
-      <li>{fill(t.portal.dashboard.adminPending, { n: adminCounts.pending })}</li>
-      <li>{fill(t.portal.dashboard.adminFailing, { n: adminCounts.failing, days: FAILING_DAYS })}</li>
-    </ul>
+    <div class="status-grid">
+      <div class="status-card">
+        <h2><a href={portalRoutes.adminParticipants}>{t.portal.nav.participants}</a></h2>
+        <p>{fill(t.portal.dashboard.adminParticipants, { active: adminCounts.active, hidden: adminCounts.hidden })}</p>
+      </div>
+      <div class="status-card">
+        <h2><a href={portalRoutes.adminSources}>{t.portal.nav.admin}</a></h2>
+        <p>{fill(t.portal.dashboard.adminPending, { n: adminCounts.pending })}</p>
+        <p>{fill(t.portal.dashboard.adminFailing, { n: adminCounts.failing, days: FAILING_DAYS })}</p>
+      </div>
+      <div class="status-card">
+        <h2><a href={portalRoutes.adminReference}>{t.portal.nav.reference}</a></h2>
+        <p>{fill(t.portal.dashboard.adminCandidates, { n: adminCounts.candidates })}</p>
+      </div>
+      <div class="status-card">
+        <h2><a href={portalRoutes.adminLog}>{t.portal.nav.log}</a></h2>
+        <p>{t.portal.dashboard.adminLog}</p>
+      </div>
+    </div>
   )}
-  {adminCounts && <p><a href={portalRoutes.adminSources}>{t.portal.dashboard.adminTo}</a></p>}
 
   {info && (
     <>

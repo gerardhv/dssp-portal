@@ -40,6 +40,10 @@ export const portalRoutes = {
   validator: `${PORTAL_PATH}/validator`,
   source: `${PORTAL_PATH}/bron`,
   adminSources: `${PORTAL_PATH}/beheer/bronnen`,
+  adminParticipants: `${PORTAL_PATH}/beheer/deelnemers`,
+  adminParticipant: (slug: string) => `${PORTAL_PATH}/beheer/deelnemers/${encodeURIComponent(slug)}`,
+  adminReference: `${PORTAL_PATH}/beheer/referentiedata`,
+  adminLog: `${PORTAL_PATH}/beheer/logboek`,
 };
 
 /** Paden onder /portaal die zonder sessie bereikbaar zijn. */
@@ -83,6 +87,12 @@ export const NOTICES: Record<string, string> = {
   route_b: 'Je gebruikt nu weer de portal (route B). Je laatst gepubliceerde versie staat klaar als concept.',
   goedgekeurd: 'De URL is goedgekeurd en direct opgehaald.',
   afgewezen: 'De URL is afgewezen. De aanbieder krijgt bericht.',
+  geregistreerd: 'De deelnemer is geregistreerd. Nodig nu de eerste gebruiker uit.',
+  verborgen: 'Het profiel is verborgen.',
+  getoond: 'Het profiel is weer zichtbaar.',
+  beeindigd: 'De deelname is beëindigd.',
+  model: 'De nieuwe versie van het services model is ingelezen.',
+  standaard: 'De standaardenlijst is bijgewerkt.',
 };
 
 export function notice(url: URL): string | undefined {

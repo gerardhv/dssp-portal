@@ -1,5 +1,5 @@
 /**
- * Gebruiker uitnodigen (tot het beheerdeel in M4 er is).
+ * Gebruiker uitnodigen op de opdrachtregel (nodig voor de eerste beheerder; daarna kan het via Beheer).
  *
  *   npm run admin:invite -- --email naam@aanbieder.nl --provider <slug>
  *   npm run admin:invite -- --email naam@coe-dsc.nl --admin

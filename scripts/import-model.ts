@@ -2,7 +2,7 @@
  * Leest een nieuwe versie van het services model in.
  *   npm run model:import -- pad/naar/data-space-services.json          (droge run)
  *   npm run model:import -- pad/naar/data-space-services.json --apply  (doorvoeren)
- * In M4 komt hiervoor ook een beheerscherm.
+ * Hetzelfde kan via Beheer › Referentiedata in de portal.
  */
 import { readFile } from 'node:fs/promises';
 import { openDatabase } from '../src/server/db/client';

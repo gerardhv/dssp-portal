@@ -1,0 +1,206 @@
+---
+import Base from '../../../layouts/Base.astro';
+import { t, fill, formatDateTime } from '../../../i18n';
+import { desc, sql } from 'drizzle-orm';
+import { getDb } from '../../../server/db/client';
+import { serviceModelImports, services } from '../../../server/db/schema';
+import { notice, portalRoutes, requireAdmin } from '../../../server/portal';
+import { importServiceModel, type ModelImportResult } from '../../../server/services/model-import';
+import { AdminError } from '../../../server/services/participants';
+import { addStandard, candidateStandards, listStandards, standardTypes, withdrawStandard } from '../../../server/services/standards';
+import { isEmptyDiff } from '../../../domain/model/parse';
+
+const user = requireAdmin(Astro);
+if (user instanceof Response) return user;
+const db = await getDb();
+const tr = t.portal.beheer.reference;
+const MAX_MODEL_BYTES = 2_000_000;
+
+let dry: ModelImportResult | undefined;
+let modelText = '';
+let modelError: string | undefined;
+let stdError: string | undefined;
+let stdValues = { name: '', type: '' };
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const action = String(form.get('_action') ?? '');
+  try {
+    if (action === 'dryrun' || action === 'apply') {
+      if (action === 'dryrun') {
+        const file = form.get('file');
+        if (!(file instanceof File) || file.size === 0) throw new AdminError('Kies een bestand.');
+        if (file.size > MAX_MODEL_BYTES) throw new AdminError('Het bestand is groter dan 2 MB.');
+        modelText = await file.text();
+      } else {
+        modelText = String(form.get('document') ?? '');
+        if (modelText.length > MAX_MODEL_BYTES) throw new AdminError('Het bestand is groter dan 2 MB.');
+      }
+      let input: unknown;
+      try {
+        input = JSON.parse(modelText);
+      } catch (e) {
+        throw new AdminError(`${tr.invalidFile}: geen geldige JSON (${(e as Error).message}).`);
+      }
+      // Ook bij doorvoeren wordt het verschil opnieuw berekend tegen de actuele stand.
+      const res = await importServiceModel(db, input, { dryRun: action === 'dryrun', importedBy: user.email });
+      if (!res.ok) throw new AdminError(`${tr.invalidFile}: ${res.errors.slice(0, 10).join(' ')}`);
+      if (res.applied) {
+        return Astro.redirect(`${portalRoutes.adminReference}?melding=model`, 303);
+      }
+      dry = res;
+    } else if (action === 'add-standard') {
+      stdValues = { name: String(form.get('name') ?? '').slice(0, 200), type: String(form.get('type') ?? '').slice(0, 100) };
+      await addStandard(db, stdValues, user.email);
+      return Astro.redirect(`${portalRoutes.adminReference}?melding=standaard#h-standards`, 303);
+    } else if (action === 'withdraw-standard') {
+      await withdrawStandard(db, String(form.get('name') ?? ''), user.email);
+      return Astro.redirect(`${portalRoutes.adminReference}?melding=standaard#h-standards`, 303);
+    }
+  } catch (e) {
+    if (!(e instanceof AdminError)) throw e;
+    if (action.endsWith('standard')) stdError = e.message;
+    else modelError = e.message;
+  }
+}
+
+const [last] = await db.select({ exported: serviceModelImports.exported, importedAt: serviceModelImports.importedAt, importedBy: serviceModelImports.importedBy }).from(serviceModelImports).orderBy(desc(serviceModelImports.id)).limit(1);
+const [svcCounts] = await db.select({ active: sql<number>`count(*) filter (where ${services.status} = 'active')::int`, withdrawn: sql<number>`count(*) filter (where ${services.status} = 'withdrawn')::int` }).from(services);
+const stdList = await listStandards(db);
+const types = await standardTypes(db);
+const candidates = await candidateStandards(db);
+const message = notice(Astro.url);
+const diff = dry?.diff;
+---
+<Base title={tr.title} portal portalUser={user}>
+  <h1>{tr.title}</h1>
+  {message && <p class="notice" role="status">{message}</p>}
+  <p class="lead">{tr.intro}</p>
+
+  <section aria-labelledby="h-model">
+    <h2 id="h-model">{tr.modelTitle}</h2>
+    {last && (
+      <dl class="facts">
+        <dt>{tr.exported}</dt><dd>{last.exported ?? t.fields.none}</dd>
+        <dt>{tr.importedAt}</dt><dd>{formatDateTime(last.importedAt)}</dd>
+        <dt>{tr.importedBy}</dt><dd>{last.importedBy ?? t.fields.none}</dd>
+      </dl>
+    )}
+    <p>{fill(tr.counts, { active: svcCounts!.active, withdrawn: svcCounts!.withdrawn, standards: stdList.filter((s) => s.status === 'active').length })}</p>
+
+    {modelError && <p class="result-banner result-banner--error" role="alert">{modelError}</p>}
+
+    {diff && (
+      <section aria-labelledby="h-diff" class="status-card">
+        <h3 id="h-diff">{tr.diffTitle}</h3>
+        {isEmptyDiff(diff) ? <p>{tr.noChanges}</p> : (
+          <dl class="facts">
+            {diff.added.length > 0 && <><dt>{tr.added} ({diff.added.length})</dt><dd>{diff.added.join(', ')}</dd></>}
+            {diff.renamed.length > 0 && <><dt>{tr.renamed} ({diff.renamed.length})</dt><dd><ul>{diff.renamed.map((r) => <li><code>{r.code}</code>: {r.from} → {r.to}</li>)}</ul></dd></>}
+            {diff.changed.length > 0 && <><dt>{tr.changed} ({diff.changed.length})</dt><dd><ul>{diff.changed.map((c) => <li><code>{c.code}</code>: {c.fields.join(', ')}</li>)}</ul></dd></>}
+            {diff.withdrawn.length > 0 && <><dt>{tr.withdrawn} ({diff.withdrawn.length})</dt><dd><ul>{diff.withdrawn.map((c) => <li><code>{c}</code>{dry?.affectedClaims?.[c] ? `: ${fill(tr.affected, { n: dry.affectedClaims[c]! })}` : ''}</li>)}</ul></dd></>}
+            {diff.reinstated.length > 0 && <><dt>{tr.reinstated} ({diff.reinstated.length})</dt><dd>{diff.reinstated.join(', ')}</dd></>}
+            {diff.standardsAdded.length > 0 && <><dt>{tr.standardsAdded} ({diff.standardsAdded.length})</dt><dd>{diff.standardsAdded.join(', ')}</dd></>}
+            {diff.standardsWithdrawn.length > 0 && <><dt>{tr.standardsWithdrawn} ({diff.standardsWithdrawn.length})</dt><dd>{diff.standardsWithdrawn.join(', ')}</dd></>}
+          </dl>
+        )}
+        {!isEmptyDiff(diff) && (
+          <form method="post" action={portalRoutes.adminReference}>
+            <input type="hidden" name="_action" value="apply" />
+            <textarea name="document" hidden aria-hidden="true">{modelText}</textarea>
+            <button type="submit">{tr.apply}</button>
+          </form>
+        )}
+      </section>
+    )}
+
+    <form method="post" action={portalRoutes.adminReference} enctype="multipart/form-data" class="form-stack">
+      <input type="hidden" name="_action" value="dryrun" />
+      <div class="field">
+        <label for="file">{tr.uploadLabel}</label>
+        <input id="file" name="file" type="file" accept="application/json,.json" required aria-describedby="file-help" />
+        <span id="file-help" class="field-help">{tr.uploadHelp}</span>
+      </div>
+      <button type="submit" class="button--secondary">{tr.dryRun}</button>
+    </form>
+  </section>
+
+  <section>
+    <h2 id="h-standards">{tr.standardsTitle}</h2>
+    <p>{tr.standardsIntro}</p>
+    {stdError && <p class="result-banner result-banner--error" role="alert">{stdError}</p>}
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="h-standards">
+      <table>
+        <thead><tr><th scope="col">{tr.sName}</th><th scope="col">{tr.sType}</th><th scope="col">{tr.sOrigin}</th><th scope="col">{tr.sStatus}</th><th scope="col"><span class="visually-hidden">{tr.withdraw}</span></th></tr></thead>
+        <tbody>
+          {stdList.map((s) => (
+            <tr>
+              <th scope="row">{s.name}</th>
+              <td>{s.type}</td>
+              <td>{s.origin === 'admin' ? tr.originAdmin : tr.originModel}</td>
+              <td>{s.status === 'active' ? tr.statusActive : tr.statusWithdrawn}</td>
+              <td>
+                {s.origin === 'admin' && s.status === 'active' && (
+                  <form method="post" action={portalRoutes.adminReference}>
+                    <input type="hidden" name="_action" value="withdraw-standard" />
+                    <input type="hidden" name="name" value={s.name} />
+                    <button type="submit" class="button--secondary" aria-label={`${tr.withdraw}: ${s.name}`}>{tr.withdraw}</button>
+                  </form>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+
+    <h3 id="h-add-standard">{tr.addTitle}</h3>
+    <form method="post" action={portalRoutes.adminReference} class="form-stack">
+      <input type="hidden" name="_action" value="add-standard" />
+      <div class="field">
+        <label for="std-name">{tr.sName}</label>
+        <input id="std-name" name="name" required maxlength="100" value={stdValues.name} />
+      </div>
+      <div class="field">
+        <label for="std-type">{tr.sType}</label>
+        <select id="std-type" name="type" required>
+          {types.map((ty) => <option value={ty} selected={ty === stdValues.type}>{ty}</option>)}
+        </select>
+      </div>
+      <button type="submit">{tr.add}</button>
+    </form>
+  </section>
+
+  <section>
+    <h2 id="h-candidates">{tr.candidatesTitle} ({candidates.length})</h2>
+    <p>{tr.candidatesIntro}</p>
+    {candidates.length === 0 ? <p>{tr.candidatesEmpty}</p> : (
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="h-candidates">
+        <table>
+          <thead><tr><th scope="col">{tr.sName}</th><th scope="col">{tr.cProviders}</th><th scope="col">{tr.cLines}</th><th scope="col">{tr.cWho}</th><th scope="col">{tr.add}</th></tr></thead>
+          <tbody>
+            {candidates.map((c, i) => (
+              <tr>
+                <th scope="row">{c.name}</th>
+                <td>{c.providers}</td>
+                <td>{c.lines}</td>
+                <td>{c.providerNames.join(', ')}</td>
+                <td>
+                  <form method="post" action={portalRoutes.adminReference} class="inline-actions">
+                    <input type="hidden" name="_action" value="add-standard" />
+                    <input type="hidden" name="name" value={c.name} />
+                    <label for={`cand-type-${i}`} class="visually-hidden">{tr.sType}: {c.name}</label>
+                    <select id={`cand-type-${i}`} name="type" required>
+                      {types.map((ty) => <option value={ty}>{ty}</option>)}
+                    </select>
+                    <button type="submit" class="button--secondary" aria-label={`${tr.add}: ${c.name}`}>{tr.add}</button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+</Base>

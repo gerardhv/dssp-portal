@@ -17,6 +17,7 @@ const CSP = [
   "object-src 'none'",
 ].join('; ');
 
+const ADMIN_PATH = `${PORTAL_PATH}/beheer`;
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /**
@@ -53,7 +54,12 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
   } else if (isPortal) {
     // Alleen onder /portaal wordt een sessiecookie gelezen of gezet; het openbare deel blijft cookievrij.
     ctx.locals.user = await loadSession(await getDb(), ctx.cookies.get(SESSION_COOKIE)?.value);
-    res = !ctx.locals.user && !PUBLIC_PORTAL_PATHS.has(path) ? ctx.redirect(portalRoutes.login, 303) : await next();
+    const user = ctx.locals.user;
+    const isAdminPath = path === ADMIN_PATH || path.startsWith(`${ADMIN_PATH}/`);
+    if (!user && !PUBLIC_PORTAL_PATHS.has(path)) res = ctx.redirect(portalRoutes.login, 303);
+    // Tweede slot naast requireAdmin() op elke beheerpagina: niet-beheerders krijgen een 404.
+    else if (isAdminPath && user?.role !== 'admin') res = new Response('Niet gevonden', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    else res = await next();
   } else {
     res = await next();
   }

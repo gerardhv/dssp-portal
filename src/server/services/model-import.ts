@@ -1,6 +1,6 @@
 import { eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { capabilities, categories, registrationSchemes, serviceHistory, serviceModelImports, services, standards } from '../db/schema';
+import { auditLog, capabilities, categories, registrationSchemes, serviceHistory, serviceModelImports, services, standards } from '../db/schema';
 import { checkServiceModelFile, diffServiceModel, toServiceRecords } from '../../domain/model/parse';
 import type { ModelDiff, ServiceRecord } from '../../domain/model/types';
 import { DEFAULT_SCHEMES } from '../../domain/registration';
@@ -17,7 +17,8 @@ export interface ModelImportResult {
 
 async function currentState(db: Db) {
   const svc = (await db.select().from(services)) as ServiceRecord[];
-  const std = await db.select({ name: standards.name, status: standards.status }).from(standards);
+  // Door de beheerder toegevoegde standaarden doen niet mee in het verschil: een modelimport trekt ze niet in.
+  const std = await db.select({ name: standards.name, status: standards.status }).from(standards).where(eq(standards.origin, 'model'));
   return { svc, std };
 }
 
@@ -95,12 +96,14 @@ export async function importServiceModel(
     for (const s of file.standards) {
       await tx
         .insert(standards)
-        .values({ name: s.name, type: s.type, status: 'active' })
-        .onConflictDoUpdate({ target: standards.name, set: { type: s.type, status: 'active' } });
+        .values({ name: s.name, type: s.type, status: 'active', origin: 'model' })
+        .onConflictDoUpdate({ target: standards.name, set: { type: s.type, status: 'active', origin: 'model' } });
     }
     if (diff.standardsWithdrawn.length) {
       await tx.update(standards).set({ status: 'withdrawn' }).where(inArray(standards.name, diff.standardsWithdrawn));
     }
+
+    await tx.insert(auditLog).values({ actor: opts.importedBy ?? 'systeem', action: 'model.import', target: String(imp!.id), details: { exported: file.exported ?? null, diff } });
 
     for (const s of DEFAULT_SCHEMES) {
       await tx.insert(registrationSchemes).values(s).onConflictDoNothing();

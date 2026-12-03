@@ -32,7 +32,17 @@ const portalNav = portalUser?.provider
       { href: portalRoutes.validator, label: t.portal.nav.validator },
     ]
   : portalUser
-    ? [{ href: portalRoutes.home, label: t.portal.nav.home }, ...(portalUser.role === 'admin' ? [{ href: portalRoutes.adminSources, label: t.portal.nav.admin }] : [])]
+    ? [
+        { href: portalRoutes.home, label: t.portal.nav.home },
+        ...(portalUser.role === 'admin'
+          ? [
+              { href: portalRoutes.adminParticipants, label: t.portal.nav.participants },
+              { href: portalRoutes.adminSources, label: t.portal.nav.admin },
+              { href: portalRoutes.adminReference, label: t.portal.nav.reference },
+              { href: portalRoutes.adminLog, label: t.portal.nav.log },
+            ]
+          : []),
+      ]
     : [];
 const currentPortal = (href: string) =>
   path === href || (href !== portalRoutes.home && path.startsWith(`${href}/`)) ? 'page' : undefined;
@@ -69,7 +79,7 @@ const fullTitle = title === t.site.name ? title : `${title} | ${t.site.name}`;
             <span class="brand__name">{t.site.name}</span>
             <span class="brand__tagline">{t.site.tagline}</span>
           </a>
-          <form class="search-form" role="search" action={routes.search} method="get">
+          <form class="search-form" role="search" aria-label="Snel zoeken" action={routes.search} method="get">
             <label class="visually-hidden" for="site-q">{t.nav.searchLabel}</label>
             <input id="site-q" type="search" name="q" value={q} placeholder={t.search.placeholder} />
             <button type="submit">{t.nav.searchButton}</button>
@@ -84,9 +94,9 @@ const fullTitle = title === t.site.name ? title : `${title} | ${t.site.name}`;
       {portal && (
         <div class="portal-bar">
           <div class="container portal-bar__inner">
-            <span class="portal-bar__name">{t.portal.name}{portalUser?.provider && <>: <strong>{portalUser.provider.name}</strong></>}</span>
+            <span class="portal-bar__name">{portalUser?.role === 'admin' ? t.portal.adminName : t.portal.name}{portalUser?.provider && <>: <strong>{portalUser.provider.name}</strong></>}</span>
             {portalNav.length > 0 && (
-              <nav aria-label={t.portal.nav.label}>
+              <nav aria-label={portalUser?.role === 'admin' ? t.portal.nav.adminLabel : t.portal.nav.label}>
                 <ul>
                   {portalNav.map((n) => <li><a href={n.href} aria-current={currentPortal(n.href)}>{n.label}</a></li>)}
                 </ul>

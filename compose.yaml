@@ -19,7 +19,7 @@ services:
     security_opt: [no-new-privileges:true]
     networks: [internal, egress]
 
-  # Dagelijkse taken: halfjaarlijkse herinneringen, opruimen; in M3 ook het ophalen van route A.
+  # Dagelijkse taken: route A ophalen, halfjaarlijkse herinneringen, opruimen.
   worker:
     image: dssp-catalogus:latest
     restart: unless-stopped

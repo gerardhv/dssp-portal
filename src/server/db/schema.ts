@@ -69,6 +69,10 @@ export const standards = pgTable('standard', {
   type: text('type').notNull(),
   /** 'active' | 'withdrawn' */
   status: text('status').notNull().default('active'),
+  /** 'model' (uit het services model) | 'admin' (door de beheerder toegevoegd, blijft bij een nieuwe modelimport staan) */
+  origin: text('origin').notNull().default('model'),
+  addedBy: text('added_by'),
+  addedAt: timestamp('added_at', { withTimezone: true }),
 });
 
 /** ISO/IEC 6523 identificatieschema's die de portal kent (ICD-codes). */

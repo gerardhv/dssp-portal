@@ -3,7 +3,7 @@ import Base from '../../../layouts/Base.astro';
 import { t, fill, formatDateTime } from '../../../i18n';
 import { getDb } from '../../../server/db/client';
 import { notice, portalRoutes, publicOrigin, requireAdmin } from '../../../server/portal';
-import { decideDomain, FAILING_DAYS, listFailingSources, listPendingDomains, SourceError } from '../../../server/services/sources';
+import { decideDomain, FAILING_DAYS, listAllSources, listFailingSources, listPendingDomains, SourceError } from '../../../server/services/sources';
 
 const user = requireAdmin(Astro);
 if (user instanceof Response) return user;
@@ -26,6 +26,7 @@ if (Astro.request.method === 'POST') {
 
 const pending = await listPendingDomains(db);
 const failing = await listFailingSources(db);
+const all = await listAllSources(db);
 const message = notice(Astro.url);
 ---
 <Base title={ta.title} portal portalUser={user}>
@@ -34,7 +35,7 @@ const message = notice(Astro.url);
   {error && <p class="result-banner result-banner--error" role="alert">{error}</p>}
   <p class="lead">{ta.intro}</p>
 
-  <section aria-labelledby="h-pending">
+  <section>
     <h2 id="h-pending">{ta.pendingTitle} ({pending.length})</h2>
     {pending.length === 0 ? <p>{ta.pendingEmpty}</p> : (
       <div class="table-wrap" tabindex="0" role="region" aria-labelledby="h-pending">
@@ -62,7 +63,7 @@ const message = notice(Astro.url);
     )}
   </section>
 
-  <section aria-labelledby="h-failing">
+  <section>
     <h2 id="h-failing">{fill(ta.failingTitle, { days: FAILING_DAYS })} ({failing.length})</h2>
     {failing.length === 0 ? <p>{ta.failingEmpty}</p> : (
       <div class="table-wrap" tabindex="0" role="region" aria-labelledby="h-failing">
@@ -75,6 +76,29 @@ const message = notice(Astro.url);
                 <td><code>{r.url}</code></td>
                 <td>{formatDateTime(r.failingSince)}</td>
                 <td>{((r.lastErrors as { message: string; severity: string }[] | null) ?? []).find((i) => i.severity === 'error')?.message ?? (r.lastResult ? t.portal.source.results[r.lastResult] : t.fields.none)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+
+  <section>
+    <h2 id="h-all">{ta.allTitle} ({all.length})</h2>
+    {all.length === 0 ? <p>{ta.failingEmpty}</p> : (
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="h-all">
+        <table>
+          <thead><tr><th scope="col">{ta.provider}</th><th scope="col">{ta.url}</th><th scope="col">{t.portal.source.domain}</th><th scope="col">{t.portal.source.lastAttempt}</th><th scope="col">{t.portal.source.lastResult}</th><th scope="col">{t.portal.source.lastSuccess}</th></tr></thead>
+          <tbody>
+            {all.map((r) => (
+              <tr>
+                <th scope="row"><a href={portalRoutes.adminParticipant(r.slug)}>{r.name}</a></th>
+                <td><code>{r.url}</code></td>
+                <td>{t.portal.source.domainStatus[r.domainStatus]}</td>
+                <td>{formatDateTime(r.lastAttemptAt)}</td>
+                <td>{r.lastResult ? t.portal.source.results[r.lastResult] : t.fields.none}</td>
+                <td>{formatDateTime(r.lastSuccessAt)}</td>
               </tr>
             ))}
           </tbody>

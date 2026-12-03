@@ -13,7 +13,7 @@ const r = searchCatalogue(cat, q);
 ---
 <Base title={q ? `${t.search.title}: ${q}` : t.search.title} offering={r.total > 0}>
   <h1>{t.search.title}</h1>
-  <form class="search-form" role="search" method="get" action={routes.search}>
+  <form class="search-form" role="search" aria-label="Zoekopdracht" method="get" action={routes.search}>
     <label class="visually-hidden" for="q">{t.nav.searchLabel}</label>
     <input id="q" type="search" name="q" value={q} placeholder={t.search.placeholder} />
     <button type="submit">{t.nav.searchButton}</button>

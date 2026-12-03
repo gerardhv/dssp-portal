@@ -1,0 +1,208 @@
+---
+import Base from '../../../../layouts/Base.astro';
+import { t, fill, formatDate, formatDateTime } from '../../../../i18n';
+import { routes } from '../../../../lib/routes';
+import { getDb } from '../../../../server/db/client';
+import { inviteUser, UserError } from '../../../../server/auth';
+import { notice, portalRoutes, publicOrigin, requireAdmin } from '../../../../server/portal';
+import { AdminError, disableUserByAdmin, getParticipant, hideParticipant, terminateParticipant, unhideParticipant } from '../../../../server/services/participants';
+
+const user = requireAdmin(Astro);
+if (user instanceof Response) return user;
+const db = await getDb();
+const tp = t.portal.beheer.participant;
+const tb = t.portal.beheer.participants;
+const slug = Astro.params.slug ?? '';
+
+let data = await getParticipant(db, slug);
+if (!data) {
+  Astro.response.status = 404;
+}
+const self = portalRoutes.adminParticipant(slug);
+let error: string | undefined;
+let inviteError: string | undefined;
+let inviteValue = '';
+if (data && Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const action = String(form.get('_action') ?? '');
+  const id = data.provider.id;
+  try {
+    if (action === 'invite') {
+      inviteValue = String(form.get('email') ?? '').slice(0, 300);
+      await inviteUser(db, { email: inviteValue, role: 'provider', providerId: id, invitedBy: user.email, origin: publicOrigin(Astro.request) });
+      return Astro.redirect(`${self}?melding=uitgenodigd#h-users`, 303);
+    }
+    if (action === 'disable') {
+      const target = String(form.get('user') ?? '');
+      // Alleen gebruikers van deze deelnemer via deze pagina.
+      if (!data.users.some((u) => u.id === target)) throw new AdminError('Onbekende gebruiker.');
+      await disableUserByAdmin(db, target, user);
+      return Astro.redirect(`${self}?melding=ingetrokken#h-users`, 303);
+    }
+    if (action === 'hide') {
+      await hideParticipant(db, id, user.email, String(form.get('reason') ?? '').slice(0, 600));
+      return Astro.redirect(`${self}?melding=verborgen`, 303);
+    }
+    if (action === 'unhide') {
+      await unhideParticipant(db, id, user.email);
+      return Astro.redirect(`${self}?melding=getoond`, 303);
+    }
+    if (action === 'terminate') {
+      await terminateParticipant(db, id, user.email, String(form.get('reason') ?? '').slice(0, 600));
+      return Astro.redirect(`${self}?melding=beeindigd`, 303);
+    }
+  } catch (e) {
+    if (e instanceof UserError) inviteError = e.message;
+    else if (e instanceof AdminError) error = e.message;
+    else throw e;
+  }
+  data = await getParticipant(db, slug);
+}
+const p = data?.provider;
+const active = p?.status === 'active';
+const message = notice(Astro.url);
+const confirmTerminate = Astro.url.searchParams.has('beeindigen');
+---
+<Base title={p ? p.name : tp.notFound} portal portalUser={user}>
+  <p class="small"><a href={portalRoutes.adminParticipants}>← {tb.title}</a></p>
+  {!data || !p ? (
+    <h1>{tp.notFound}</h1>
+  ) : (
+    <>
+      <h1>{p.name}</h1>
+      {message && <p class="notice" role="status">{message}</p>}
+      {error && <p class="result-banner result-banner--error" role="alert">{error}</p>}
+      {!active && <p class="result-banner result-banner--error">{tp.terminated}</p>}
+      <p class="small muted">{t.portal.beheer.noEdit}</p>
+
+      <section aria-labelledby="h-facts">
+        <h2 id="h-facts">{tp.facts}</h2>
+        <dl class="facts">
+          <dt>{tb.registration}</dt><dd><code>{p.registrationIcd}:{p.registrationIdentifier}</code></dd>
+          <dt>{tp.website}</dt><dd>{p.website ? <a href={p.website} rel="noopener">{p.website}</a> : t.fields.none}</dd>
+          <dt>{tp.domain}</dt><dd>{p.registeredDomain}</dd>
+          <dt>{tp.mou}</dt><dd>{p.mouVersion}</dd>
+          <dt>{tp.registeredAt}</dt><dd>{formatDate(p.registeredAt)}</dd>
+          {p.terminatedAt && <><dt>{tp.terminatedAt}</dt><dd>{formatDateTime(p.terminatedAt)}</dd></>}
+          <dt>{tb.route}</dt><dd>{p.route === 'file' ? tb.routeFile : tb.routePortal}</dd>
+          <dt>{tp.lastConfirmed}</dt><dd>{formatDateTime(p.lastConfirmedAt)}</dd>
+          {p.unconfirmedSince && <><dt>{tp.unconfirmedSince}</dt><dd>{formatDateTime(p.unconfirmedSince)}</dd></>}
+          {data.source && <><dt>{tp.source}</dt><dd><code>{data.source.url}</code> ({t.portal.source.domainStatus[data.source.domainStatus]}; {data.source.lastResult ? t.portal.source.results[data.source.lastResult] : t.fields.none}). <a href={portalRoutes.adminSources}>{tp.sourceLink}</a></dd></>}
+          {active && !p.hiddenReason && <><dt>{tp.publicProfile}</dt><dd><a href={routes.provider(p.slug)}>{routes.provider(p.slug)}</a></dd></>}
+        </dl>
+      </section>
+
+      <section>
+        <h2 id="h-users">{tp.usersTitle}</h2>
+        {data.users.length === 0 ? <p>{tp.usersEmpty}</p> : (
+          <div class="table-wrap" tabindex="0" role="region" aria-labelledby="h-users">
+            <table>
+              <thead><tr><th scope="col">{tb.email}</th><th scope="col">{tp.lastLogin}</th><th scope="col">{tp.access}</th><th scope="col"><span class="visually-hidden">{tp.disable}</span></th></tr></thead>
+              <tbody>
+                {data.users.map((u) => (
+                  <tr>
+                    <th scope="row">{u.email}</th>
+                    <td>{formatDateTime(u.lastLoginAt)}</td>
+                    <td>{u.disabledAt ? tp.accessDisabled : tp.accessActive}</td>
+                    <td>
+                      {!u.disabledAt && (
+                        <form method="post" action={self}>
+                          <input type="hidden" name="_action" value="disable" />
+                          <input type="hidden" name="user" value={u.id} />
+                          <button type="submit" class="button--secondary" aria-label={`${tp.disable}: ${u.email}`}>{tp.disable}</button>
+                        </form>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {active && (
+          <form method="post" action={self} class="form-stack">
+            <input type="hidden" name="_action" value="invite" />
+            <div class:list={['field', { 'field--invalid': inviteError }]}>
+              <label for="email">{tb.email}</label>
+              <input id="email" name="email" type="email" required autocomplete="off" value={inviteValue} aria-describedby={inviteError ? 'email-error' : undefined} aria-invalid={inviteError ? 'true' : undefined} />
+              {inviteError && <span id="email-error" class="field-error">{inviteError}</span>}
+            </div>
+            <button type="submit">{tp.invite}</button>
+          </form>
+        )}
+      </section>
+
+      {active && (
+        <section aria-labelledby="h-visibility">
+          <h2 id="h-visibility">{tp.visibilityTitle}</h2>
+          {p.hiddenReason ? (
+            <>
+              <p>{tp.hiddenText}</p>
+              <blockquote>{p.hiddenReason}</blockquote>
+              <form method="post" action={self}>
+                <input type="hidden" name="_action" value="unhide" />
+                <button type="submit">{tp.unhide}</button>
+              </form>
+            </>
+          ) : (
+            <>
+              <p>{tp.visibleText}</p>
+              <form method="post" action={self} class="form-stack">
+                <input type="hidden" name="_action" value="hide" />
+                <div class="field">
+                  <label for="reason">{tp.hideReason}</label>
+                  <textarea id="reason" name="reason" rows="3" required maxlength="500" aria-describedby="reason-help"></textarea>
+                  <span id="reason-help" class="field-help">{tp.hideHelp}</span>
+                </div>
+                <button type="submit" class="button--secondary">{tp.hide}</button>
+              </form>
+            </>
+          )}
+        </section>
+      )}
+
+      <section>
+        <h2 id="h-versions">{tp.versionsTitle}</h2>
+        {data.versions.length === 0 ? <p>{tp.versionsEmpty}</p> : (
+          <div class="table-wrap" tabindex="0" role="region" aria-labelledby="h-versions">
+            <table>
+              <thead><tr><th scope="col">{t.portal.source.when}</th><th scope="col">{tp.via}</th><th scope="col">{tp.publishedBy}</th><th scope="col">{tp.warnings}</th></tr></thead>
+              <tbody>
+                {data.versions.map((v) => (
+                  <tr>
+                    <th scope="row">{formatDateTime(v.publishedAt)}</th>
+                    <td>{v.source === 'file' ? tp.viaFile : tp.viaPortal}</td>
+                    <td>{v.publishedBy ?? t.fields.none}</td>
+                    <td>{((v.issues as { severity: string }[]) ?? []).filter((i) => i.severity === 'warning').length}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {active && (
+        <section aria-labelledby="h-terminate">
+          <h2 id="h-terminate">{tp.terminateTitle}</h2>
+          <p>{tp.terminateIntro}</p>
+          {!confirmTerminate ? (
+            <p><a class="button button--secondary" href={`${self}?beeindigen#h-terminate`}>{tp.terminateStart}</a></p>
+          ) : (
+            <form method="post" action={self} class="form-stack">
+              <input type="hidden" name="_action" value="terminate" />
+              <div class="field">
+                <label for="treason">{tp.terminateReason}</label>
+                <input id="treason" name="reason" maxlength="500" />
+              </div>
+              <p class="inline-actions">
+                <button type="submit" class="button--danger">{fill(tp.terminateConfirm, { name: p.name })}</button>
+                <a class="button button--secondary" href={self}>{tp.cancel}</a>
+              </p>
+            </form>
+          )}
+        </section>
+      )}
+    </>
+  )}
+</Base>

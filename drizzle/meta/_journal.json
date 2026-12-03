@@ -22,6 +22,13 @@
       "when": 1796309411672,
       "tag": "0002_route_a",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796311111336,
+      "tag": "0003_admin",
+      "breakpoints": true
     }
   ]
 }

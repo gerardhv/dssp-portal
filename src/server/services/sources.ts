@@ -4,6 +4,7 @@ import type { Dispatcher } from 'undici';
 import type { Db } from '../db/client';
 import { auditLog, fetchLog, offeringDrafts, providers, sources, users } from '../db/schema';
 import { domainMatches, parseJsonLimited } from '../../domain/domains';
+import { byName } from '../../domain/neutrality/sort';
 import { checkUrl, safeFetch, SafeFetchError, type LookupAll } from '../net/safe-fetch';
 import { normalizeLogo, LOGO_MIME } from '../logos';
 import { sendMail } from '../mail';
@@ -269,6 +270,15 @@ export async function listPendingDomains(db: Db) {
     .innerJoin(providers, eq(providers.id, sources.providerId))
     .where(and(eq(sources.domainStatus, 'pending_approval'), eq(providers.status, 'active')))
     .orderBy(sources.declaredAt);
+}
+
+export async function listAllSources(db: Db) {
+  const rows = await db
+    .select({ providerId: sources.providerId, url: sources.url, domainStatus: sources.domainStatus, lastAttemptAt: sources.lastAttemptAt, lastSuccessAt: sources.lastSuccessAt, lastResult: sources.lastResult, name: providers.name, slug: providers.slug })
+    .from(sources)
+    .innerJoin(providers, eq(providers.id, sources.providerId))
+    .where(eq(providers.status, 'active'));
+  return rows.sort(byName);
 }
 
 export async function listFailingSources(db: Db, now = new Date(), days = FAILING_DAYS) {

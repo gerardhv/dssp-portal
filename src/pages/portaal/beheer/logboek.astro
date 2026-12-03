@@ -1,0 +1,70 @@
+---
+import Base from '../../../layouts/Base.astro';
+import { t, fill, formatDateTime } from '../../../i18n';
+import { getDb } from '../../../server/db/client';
+import { portalRoutes, requireAdmin } from '../../../server/portal';
+import { listAudit } from '../../../server/services/participants';
+
+const user = requireAdmin(Astro);
+if (user instanceof Response) return user;
+const db = await getDb();
+const tl = t.portal.beheer.log;
+const q = (Astro.url.searchParams.get('q') ?? '').slice(0, 200);
+const action = (Astro.url.searchParams.get('actie') ?? '').slice(0, 100);
+const page = Number(Astro.url.searchParams.get('pagina') ?? '1') || 1;
+const res = await listAudit(db, { q, action, page });
+const link = (p: number) => {
+  const u = new URLSearchParams();
+  if (q) u.set('q', q);
+  if (action) u.set('actie', action);
+  if (p > 1) u.set('pagina', String(p));
+  const s = u.toString();
+  return s ? `${portalRoutes.adminLog}?${s}` : portalRoutes.adminLog;
+};
+const details = (d: unknown) => (d == null ? '' : JSON.stringify(d).slice(0, 300));
+---
+<Base title={tl.title} portal portalUser={user}>
+  <h1>{tl.title}</h1>
+  <p class="lead">{tl.intro}</p>
+
+  <form method="get" action={portalRoutes.adminLog} class="filter-bar">
+    <div class="field">
+      <label for="q">{tl.search}</label>
+      <input id="q" name="q" type="search" value={q} />
+    </div>
+    <div class="field">
+      <label for="actie">{tl.action}</label>
+      <select id="actie" name="actie">
+        <option value="">{tl.allActions}</option>
+        {res.actions.map((a) => <option value={a} selected={a === action}>{a}</option>)}
+      </select>
+    </div>
+    <button type="submit">{tl.filter}</button>
+  </form>
+
+  <p role="status">{fill(tl.page, { page: res.page, pages: res.pages, total: res.total })}</p>
+  {res.rows.length === 0 ? <p>{tl.empty}</p> : (
+    <div class="table-wrap" tabindex="0" role="region" aria-label={tl.title}>
+      <table>
+        <thead><tr><th scope="col">{tl.when}</th><th scope="col">{tl.actor}</th><th scope="col">{tl.action}</th><th scope="col">{tl.target}</th><th scope="col">{tl.details}</th></tr></thead>
+        <tbody>
+          {res.rows.map((r) => (
+            <tr>
+              <th scope="row">{formatDateTime(r.at)}</th>
+              <td>{r.actor}</td>
+              <td><code>{r.action}</code></td>
+              <td>{r.targetName ?? r.target ?? t.fields.none}</td>
+              <td class="small"><code class="wrap">{details(r.details)}</code></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )}
+  {res.pages > 1 && (
+    <nav aria-label="Paginering" class="pager">
+      {res.page > 1 && <a href={link(res.page - 1)} rel="prev">{tl.prev}</a>}
+      {res.page < res.pages && <a href={link(res.page + 1)} rel="next">{tl.next}</a>}
+    </nav>
+  )}
+</Base>

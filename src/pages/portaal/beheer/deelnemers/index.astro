@@ -1,0 +1,122 @@
+---
+import Base from '../../../../layouts/Base.astro';
+import { t, fill, formatDate, formatDateTime } from '../../../../i18n';
+import { getDb } from '../../../../server/db/client';
+import { registrationSchemes } from '../../../../server/db/schema';
+import { inviteUser, UserError } from '../../../../server/auth';
+import { notice, portalRoutes, publicOrigin, requireAdmin } from '../../../../server/portal';
+import { AdminError, listAdmins, listParticipants, registerParticipant } from '../../../../server/services/participants';
+
+const user = requireAdmin(Astro);
+if (user instanceof Response) return user;
+const db = await getDb();
+const tb = t.portal.beheer.participants;
+
+let registerError: string | undefined;
+let inviteError: string | undefined;
+const values: Record<string, string> = {};
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const action = String(form.get('_action') ?? '');
+  for (const k of ['name', 'registrationId', 'website', 'mouVersion', 'registeredAt', 'slug', 'email']) values[k] = String(form.get(k) ?? '').slice(0, 300);
+  try {
+    if (action === 'register') {
+      const r = await registerParticipant(db, { name: values.name!, registrationId: values.registrationId!, website: values.website!, mouVersion: values.mouVersion!, registeredAt: values.registeredAt, slug: values.slug }, user.email);
+      return Astro.redirect(`${portalRoutes.adminParticipant(r.slug)}?melding=geregistreerd`, 303);
+    }
+    if (action === 'invite-admin') {
+      await inviteUser(db, { email: values.email, role: 'admin', providerId: null, invitedBy: user.email, origin: publicOrigin(Astro.request) });
+      return Astro.redirect(`${portalRoutes.adminParticipants}?melding=uitgenodigd#h-admins`, 303);
+    }
+  } catch (e) {
+    if (e instanceof AdminError) registerError = e.message;
+    else if (e instanceof UserError) inviteError = e.message;
+    else throw e;
+  }
+}
+
+const list = await listParticipants(db);
+const admins = await listAdmins(db);
+const schemes = (await db.select().from(registrationSchemes)).map((s) => `${s.icd} = ${s.label}`).join(', ');
+const message = notice(Astro.url);
+const statusOf = (p: (typeof list)[number]) =>
+  p.status === 'terminated' ? tb.statusTerminated : p.hiddenReason ? tb.statusHidden : p.unconfirmedSince ? tb.statusUnconfirmed : tb.statusActive;
+---
+<Base title={tb.title} portal portalUser={user}>
+  <h1>{tb.title}</h1>
+  {message && <p class="notice" role="status">{message}</p>}
+  <p class="lead">{tb.intro}</p>
+
+  <div class="table-wrap" tabindex="0" role="region" aria-labelledby="h-list">
+    <table>
+      <caption id="h-list" class="visually-hidden">{tb.title}</caption>
+      <thead><tr><th scope="col">{tb.name}</th><th scope="col">{tb.registration}</th><th scope="col">{tb.status}</th><th scope="col">{tb.route}</th><th scope="col">{tb.users}</th><th scope="col">{tb.lastPublished}</th></tr></thead>
+      <tbody>
+        {list.map((p) => (
+          <tr>
+            <th scope="row"><a href={portalRoutes.adminParticipant(p.slug)}>{p.name}</a></th>
+            <td><code>{p.registrationIcd}:{p.registrationIdentifier}</code></td>
+            <td>{statusOf(p)}</td>
+            <td>{p.route === 'file' ? tb.routeFile : tb.routePortal}</td>
+            <td>{p.activeUsers}</td>
+            <td>{p.lastPublished ? formatDate(p.lastPublished) : tb.never}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+
+  <section aria-labelledby="h-register">
+    <h2 id="h-register">{tb.registerTitle}</h2>
+    <p>{tb.registerIntro}</p>
+    {registerError && <p class="result-banner result-banner--error" role="alert">{registerError}</p>}
+    <form method="post" action={portalRoutes.adminParticipants} class="form-stack">
+      <input type="hidden" name="_action" value="register" />
+      <div class="field">
+        <label for="name">{tb.fName}</label>
+        <input id="name" name="name" required maxlength="120" value={values.name} autocomplete="organization" />
+      </div>
+      <div class="field">
+        <label for="registrationId">{tb.fRegistration}</label>
+        <input id="registrationId" name="registrationId" required pattern="[0-9]{4}:.+" placeholder="0106:12345678" value={values.registrationId} aria-describedby="reg-help" />
+        <span id="reg-help" class="field-help">{fill(tb.fRegistrationHelp, { schemes })}</span>
+      </div>
+      <div class="field">
+        <label for="website">{tb.fWebsite}</label>
+        <input id="website" name="website" type="url" required placeholder="https://www.organisatie.nl" value={values.website} aria-describedby="web-help" />
+        <span id="web-help" class="field-help">{tb.fWebsiteHelp}</span>
+      </div>
+      <div class="field">
+        <label for="mouVersion">{tb.fMou}</label>
+        <input id="mouVersion" name="mouVersion" required maxlength="20" value={values.mouVersion ?? '1.0'} />
+      </div>
+      <div class="field">
+        <label for="registeredAt">{tb.fDate}</label>
+        <input id="registeredAt" name="registeredAt" type="date" value={values.registeredAt || new Date().toISOString().slice(0, 10)} />
+      </div>
+      <div class="field">
+        <label for="slug">{tb.fSlug}</label>
+        <input id="slug" name="slug" maxlength="60" pattern="[a-z0-9]+(-[a-z0-9]+)*" value={values.slug} aria-describedby="slug-help" />
+        <span id="slug-help" class="field-help">{tb.fSlugHelp}</span>
+      </div>
+      <button type="submit">{tb.register}</button>
+    </form>
+  </section>
+
+  <section aria-labelledby="h-admins">
+    <h2 id="h-admins">{tb.adminsTitle}</h2>
+    <p>{tb.adminsIntro}</p>
+    <ul>
+      {admins.map((a) => <li>{a.email} <span class="small muted">({t.portal.beheer.participant.lastLogin}: {formatDateTime(a.lastLoginAt)})</span></li>)}
+    </ul>
+    <form method="post" action={portalRoutes.adminParticipants} class="form-stack">
+      <input type="hidden" name="_action" value="invite-admin" />
+      <div class:list={['field', { 'field--invalid': inviteError }]}>
+        <label for="email">{tb.email}</label>
+        <input id="email" name="email" type="email" required autocomplete="off" value={inviteError ? values.email : ''} aria-describedby={inviteError ? 'email-error' : undefined} aria-invalid={inviteError ? 'true' : undefined} />
+        {inviteError && <span id="email-error" class="field-error">{inviteError}</span>}
+      </div>
+      <button type="submit" class="button--secondary">{tb.inviteAdmin}</button>
+    </form>
+  </section>
+</Base>
